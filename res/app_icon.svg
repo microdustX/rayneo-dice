@@ -1,4 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-<rect width="128" height="128" rx="30" fill="#101b29"/>
-<g transform="rotate(-15 64 64)"><rect x="26" y="26" width="76" height="76" rx="16" fill="#abf9cd"/>
-<g fill="#101b29"><circle cx="44" cy="44" r="8"/><circle cx="64" cy="64" r="8"/><circle cx="84" cy="84" r="8"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFCB67"/><stop offset="1" stop-color="#DE7A38"/></linearGradient><clipPath id="round"><rect width="256" height="256" rx="66"/></clipPath></defs>
+<g clip-path="url(#round)"><rect width="256" height="256" fill="url(#g)"/>
+<path d="M34 100 Q24 119 25 135 M187 53 Q211 57 224 75" stroke="#FFF2CA" stroke-width="7" stroke-linecap="round" fill="none"/>
+<path d="M29 153 C10 192 43 225 98 229 C154 233 207 215 233 192" stroke="#FFE7AD" stroke-width="8" stroke-linecap="round" fill="none"/>
+<g transform="translate(7 1) rotate(13 163 146)" stroke="#FFF0C0" stroke-width="3.5" stroke-linejoin="round">
+<path d="M163 75 220 110 220 177 163 211 106 177 106 110Z" fill="#745631"/>
+<path d="M163 75 133 116 106 110Z" fill="#A87837"/>
+<path d="M163 75 192 116 220 110Z" fill="#BD9148"/>
+<path d="M133 116 192 116 163 167Z" fill="#343A31"/>
+<path d="M106 110 133 116 106 177Z" fill="#7F7044"/>
+<path d="M220 110 192 116 220 177Z" fill="#636649"/>
+<path d="M106 177 133 116 163 167Z" fill="#5A6044"/>
+<path d="M220 177 192 116 163 167Z" fill="#987C47"/>
+<path d="M163 211 163 167 106 177Z" fill="#343A31"/>
+<path d="M163 211 163 167 220 177Z" fill="#6B6041"/>
+</g>
+<g transform="translate(-1 -13) rotate(-18 85 122)">
+<rect x="31" y="68" width="108" height="108" rx="23" fill="#2B3028" transform="translate(0 7)"/>
+<rect x="31" y="68" width="108" height="108" rx="23" fill="#FFF3CF"/>
+<g fill="#37382B"><circle cx="63" cy="91" r="8.5"/><circle cx="106" cy="91" r="8.5"/><circle cx="63" cy="122" r="8.5"/><circle cx="106" cy="122" r="8.5"/><circle cx="63" cy="153" r="8.5"/><circle cx="106" cy="153" r="8.5"/></g>
+</g>
+
+<path d="M225 124 235 136" stroke="#FFF2CA" stroke-width="6" stroke-linecap="round" />
+<circle cx="236" cy="151" r="3.5" fill="#FFF2CA"/>
+</g></svg>

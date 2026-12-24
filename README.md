@@ -1,4 +1,4 @@
-# 随动骰子 · Orbit Dice
+# 摇头骰子 · Orbit Dice
 
 面向雷鸟 AR 眼镜（RayNeo iO）的体感多面骰子应用（RApp），基于 `@rayneo/rapp-pack` 与 TypeScript 构建。支持手机与眼镜双端同步显示、头动体感抛掷、物理碰撞与全套常用 TRPG 多面骰。
 
