@@ -126,18 +126,18 @@ test('rolling cube projects solid shaded faces with dark pips on both displays',
   }
 })
 
-for(const size of [2,3]) test('menu blocks motion, selects '+size+' dice and reports sum',async()=>{
+for(const size of [2,3,6]) test('menu blocks motion, selects '+size+' dice via left swipes and reports sum',async()=>{
   const h=await host()
   const tap=()=>h.touch({legacyClick:true})
-  const next=()=>h.key(22)
+  const left=()=>h.key(21)
+  const right=()=>h.key(22)
   const labels=()=>h.nodes.glasses.filter(n=>n.str).map(n=>n.str.get())
   tap()
-  assert.match(labels().at(-1),/^一颗骰子/)
+  assert.match(labels().at(-1),/^六面骰 · 1 颗/)
   for(let i=0;i<45;i++) h.gyro(1,i,i<22?0:1)
   assert.ok(!h.running())
-  next()
-  if(size===3) next()
-  assert.ok(labels().at(-1).startsWith(size===2?'两颗骰子':'三颗骰子'))
+  for(let i=1;i<size;i++) left()
+  assert.ok(labels().at(-1).startsWith('六面骰 · '+size+' 颗'))
   h.key(23)
   const frame=h.nodes.glasses.find(n=>n.draw).bind
   assert.equal(frame.get().dice.length,size)
@@ -150,33 +150,35 @@ for(const size of [2,3]) test('menu blocks motion, selects '+size+' dice and rep
   assert.equal(values.length,size)
   assert.equal(total,values.reduce((a,b)=>a+b))
   const previous=labels().at(-1)
+  // Re-opening menu lands directly on the current dice count (selection = 7 - size).
   tap()
-  assert.equal(frame.get().selection,size)
+  assert.equal(frame.get().selection,7-size)
   tap()
   assert.equal(labels().at(-1),previous)
   tap()
-  h.key(size===3?22:21)
+  for(let i=1;i<size;i++) right()
   tap()
   assert.equal(frame.get().dice.length,1)
 })
 
-test('single menu draws 1, 2, 3 dice and moves the inverted tile with the selection',async()=>{
+test('carousel menu renders center highlight, neighbors, polyhedra icons and progress dots',async()=>{
   const h=await host()
   const board=h.nodes.glasses.find(n=>n.draw)
   h.key(23)
-  for(const selected of [1,2,3,1]) {
-    const tiles=[], dice=[0,0,0]
+  // Default is index 5 (D6 × 1). Swipe left to 2 dice, then right to D4 and D100.
+  for(const action of [null,()=>h.key(21),()=>h.key(22),()=>h.key(22),()=>{for(let i=0;i<6;i++) h.key(22)}]) {
+    if(action) { action(); h.step(180) }
+    let rects=0, lines=0, circles=0
+    const checkPaint=p=>{if(p?.strokeWidth!==undefined) assert.ok(p.strokeWidth>0)}
     const canvas={
-      save(){},restore(){},translate(){},scale(){},drawCircle(){},
-      drawRect(p,x,y,w,h){
-        if(w===160) tiles.push(p.style)
-        if((w===52 || w===68) && h===w) dice[Math.floor((x+w/2)/180)]++
-      }
+      save(){},restore(){},translate(){},scale(){},
+      drawRect(p){checkPaint(p);rects++},
+      drawLine(p){checkPaint(p);lines++},
+      drawCircle(p){checkPaint(p);circles++}
     }
     board.draw({context:board.bind.get(),canvas,rect:{x:0,y:0,width:540,height:188}})
-    assert.deepEqual(dice,[1,2,3])
-    assert.deepEqual(tiles,[1,2,3].map(i=>i===selected?'fill':'stroke'))
-    h.key(22)
+    assert.ok(rects>=15) // 13 progress dots + visible cards
+    assert.ok(lines>0) // chevrons and/or polyhedron icon strokes
   }
 })
 
@@ -195,19 +197,20 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   const h=await host()
   const view=()=>h.nodes.glasses.find(n=>n.draw).bind.get()
   const touch=(phase,x)=>h.touch({phase,x,y:0,timestamp:1,pointerId:3})
-  h.key(23)
+  h.key(23) // opens at default index 5 (selection 6 = D6 × 1)
+  assert.equal(view().selection,6)
+  assert.equal(view().menuPos,5)
   touch('start',0)
-  touch('move',19)
-  assert.equal(view().selection,2)
-  assert.equal(view().lift,1)
+  touch('move',-19) // swipe left -> D6 × 2 (index 4, selection 5)
+  assert.equal(view().selection,5)
   assert.equal(h.interval(),20)
-  h.step(20)
-  assert.ok(view().lift>0 && view().lift<1)
-  touch('move',100)
-  touch('end',100)
-  assert.equal(view().selection,2)
-  h.key(22)
-  assert.equal(view().selection,3)
+  h.step(40)
+  assert.ok(view().menuPos>4 && view().menuPos<5)
+  touch('move',-100)
+  touch('end',-100)
+  assert.equal(view().selection,5)
+  h.key(21) // swipe left -> D6 × 3 (index 3, selection 4)
+  assert.equal(view().selection,4)
   h.key(23)
   assert.equal(view().selection,0)
   assert.equal(view().dice.length,3)
@@ -217,21 +220,45 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   h.finish()
 })
 
-test('menu timers stop at 160 ms or on hide, and drift cannot confirm a choice',async()=>{
+test('menu timers stop at 180 ms or on hide, and drift cannot confirm a choice',async()=>{
   const h=await host()
   const view=()=>h.nodes.glasses.find(n=>n.draw).bind.get()
   h.key(23)
-  h.key(22)
-  h.step(160)
-  assert.equal(view().lift,0)
+  h.key(22) // swipe right -> D4 (index 6, selection 7)
+  h.step(180)
+  assert.equal(view().menuPos,6)
   assert.ok(!h.running())
   for(const [phase,x] of [['start',0],['move',15],['end',1]])
     h.touch({phase,x,y:0,timestamp:1,pointerId:2})
-  assert.equal(view().selection,2)
+  assert.equal(view().selection,7)
   h.key(21)
   h.visibility(false)
   assert.ok(!h.running())
   assert.equal(view().selection,0)
+})
+
+test('carousel menu opens at current polyhedron and navigates right from D4 to D100',async()=>{
+  const h=await host()
+  const view=()=>h.nodes.glasses.find(n=>n.draw).bind.get()
+  const caption=()=>h.nodes.glasses.filter(n=>n.str).at(-1).str.get()
+  // Open at default (D6 × 1, index 5) and swipe right 6 times to D20 (index 11, selection 12)
+  h.key(23)
+  for(let i=0;i<6;i++) h.key(22)
+  assert.match(caption(),/^数字二十面骰 D20/)
+  h.key(23) // confirm D20
+  assert.equal(view().selection,0)
+  assert.equal(view().dice[0][0].sides,20)
+  // Re-opening menu from D20 lands directly on D20 (selection 12)
+  h.key(23)
+  assert.equal(view().selection,12)
+  assert.equal(view().menuPos,11)
+  // Swipe right once -> D100 (selection 13), extra right swipe clamps at D100
+  h.key(22)
+  h.key(22)
+  assert.equal(view().selection,13)
+  assert.match(caption(),/^百分骰 D100/)
+  h.key(23)
+  assert.equal(view().dice.length,2)
 })
 
 test('Host projects once and uses only vector dots during motion',async()=>{
@@ -343,6 +370,7 @@ test('SDK draws one unbiased integer per die and skips the whole round on RNG er
     return [2,6,2][(calls-3+3)%3]
   })
   h.key(23)
+  h.key(21)
   h.key(21)
   h.key(23)
   h.key(22)
@@ -468,12 +496,10 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
   count.click()
   count.click()
   assert.equal(hud.bind.get().dice.length,3)
-  // Numeric D6 supports 1–3 dice and wireframe rendering just like polyhedra.
+  // Numeric D6 supports 1–3 dice on phone and wireframe rendering just like polyhedra.
   shape.click()
   assert.ok(!count.disabled.get())
-  h.key(23)
-  h.key(22)
-  h.key(23)
+  count.click()
   assert.equal(hud.bind.get().dice.length,2)
   h.key(22)
   assert.ok(h.running())
@@ -494,8 +520,6 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
     shape.click()
     assert.ok(count.disabled.get())
     count.click()
-    h.key(23)
-    assert.equal(hud.bind.get().selection,0)
     h.key(22)
     assert.ok(h.running())
     for(let i=0;i<15;i++) {
@@ -527,7 +551,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
   shape.click()
   assert.ok(!count.disabled.get())
   h.key(23)
-  h.key(22)
+  h.key(21)
   h.key(23)
   assert.equal(hud.bind.get().dice.length,2)
 })

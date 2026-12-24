@@ -157,6 +157,28 @@ test('three moving dice share a tray, stay separated and settle together',async(
   assert.ok(tray.dice.every(d=>!d.rolling && d.count===1))
 })
 
+test('six moving D6 dice share a tray, stay separated and settle together',()=>{
+  const tray=new Tray(6,drawFace)
+  assert.equal(tray.dice.length,6)
+  for(const a of tray.dice) for(const b of tray.dice) {
+    if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=71.95)
+  }
+  tray.launch(1,1,seeded(909))
+  for(let i=0;i<200;i++) {
+    tray.nudge({x:1,y:1,z:1},0.02,false)
+    tray.advance(0.02)
+    for(const a of tray.dice) {
+      assert.ok(a.x>=39.9 && a.x<=500.1 && a.y>=39.9 && a.y<=180.1)
+      for(const b of tray.dice) {
+        if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=71.95)
+      }
+    }
+    assert.ok(tray.dice.every(d=>d.rolling))
+  }
+  tray.advance(1.5)
+  assert.ok(tray.dice.every(d=>!d.rolling && d.count===1))
+})
+
 test('calibrated head turns and nods launch in the measured direction for all dice',async()=>{
   const {mapped}=await import('../src/direction.ts')
   const axes={right:[0,0,-1],down:[0,1,0]}

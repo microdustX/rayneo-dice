@@ -1,5 +1,22 @@
 import {State,type Canvas,type DrawHandler} from 'rapp'
-import {visibleFaces,solids,pips,type Sides} from './cube'
+import {visibleFaces,solids,pips,type Sides,type Mode} from './cube'
+
+export type MenuItem = {readonly sides:Mode, readonly size:number, readonly title:string, readonly tag:string}
+export const menuItems:readonly MenuItem[]=[
+  {sides:6,size:6,title:'六面骰 · 6 颗',tag:'6'},
+  {sides:6,size:5,title:'六面骰 · 5 颗',tag:'5'},
+  {sides:6,size:4,title:'六面骰 · 4 颗',tag:'4'},
+  {sides:6,size:3,title:'六面骰 · 3 颗',tag:'3'},
+  {sides:6,size:2,title:'六面骰 · 2 颗',tag:'2'},
+  {sides:6,size:1,title:'六面骰 · 1 颗',tag:'1'},
+  {sides:4,size:1,title:'数字四面骰 D4',tag:'4'},
+  {sides:'6n',size:1,title:'数字六面骰 D6',tag:'6'},
+  {sides:8,size:1,title:'数字八面骰 D8',tag:'8'},
+  {sides:10,size:1,title:'数字十面骰 D10',tag:'10'},
+  {sides:12,size:1,title:'数字十二面骰 D12',tag:'12'},
+  {sides:20,size:1,title:'数字二十面骰 D20',tag:'20'},
+  {sides:100,size:2,title:'百分骰 D100',tag:'00'}
+]
 
 type Pose = {readonly sides?:Sides, readonly numeric?:boolean, readonly place?:'tens'|'ones', readonly braking?:boolean, readonly rolling?:boolean, readonly radius?:number,readonly x:number, readonly y:number, readonly orientation:readonly number[]}
 
@@ -84,7 +101,9 @@ export function project(f:Pose,alwaysFull=false) {
 @State
 export class Frame {
   readonly dice:readonly (readonly ReturnType<typeof project>[number][])[]
-  constructor(dice:readonly Pose[],readonly selection=0,readonly lift=0,readonly serial=0,alwaysFull=false) {
+  readonly menuPos:number
+  constructor(dice:readonly Pose[],readonly selection=0,menuPos=0,readonly serial=0,alwaysFull=false) {
+    this.menuPos=r3(menuPos)
     this.dice=selection?[]:dice.map(d=>project(d,alwaysFull))
   }
 }
@@ -109,7 +128,7 @@ export const corners:DrawHandler=({canvas,rect})=>{
 
 export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
   if(glasses && frame.selection) {
-    drawMenu(canvas,frame.selection,frame.lift)
+    drawMenu(canvas,frame.selection,frame.menuPos)
     return
   }
   if(!glasses) edges(canvas,0x477465)
@@ -226,29 +245,134 @@ function numeral(text:string,x:number,y:number,r:number,nx:number,ny:number,nz:n
   return strokes
 }
 
-// Each option has the actual number of dice. The active tile also reverses
-// contrast so the highlight remains visible on a monochrome display.
-function drawMenu(canvas:Canvas,selection:number,lift:number) {
-  const bright=0x98ffae, black=0x000000
-  for(let count=1;count<=3;count++) {
-    const cx=90+180*(count-1)
-    const active=count===selection
-    const rise=active?Math.round(6+12*lift):0
-    const paper=active?bright:black, ink=active?black:0x74da8d
-    canvas.drawRect({style:active?'fill':'stroke',color:active?bright:0x418654,strokeWidth:3},
-                    cx-80,28-rise,160,154,22)
-    const positions=count===1?[[0,0]]:count===2?[[-31,-18],[31,18]]:[[0,-31],[-32,29],[32,29]]
-    for(let i=0;i<count;i++) {
-      const x=cx+positions[i][0], y=105-rise+positions[i][1]
-      const half=count===1?34:26
-      canvas.drawRect({style:'fill',color:ink},x-half,y-half,2*half,2*half,9)
-      for(const [a,b] of pips[[4,1,3][i]]) {
-        canvas.drawCircle({style:'fill',color:paper},x+a*half*0.52,y+b*half*0.52,half*0.18)
+function drawPolyIcon(canvas:Canvas,sides:Mode,tag:string,cx:number,cy:number,r:number,color:number,strokeWidth:number) {
+  const stroke={color,strokeWidth}
+  const poly=(pts:readonly [number,number][])=>{
+    for(let i=0;i<pts.length;i++) {
+      const a=pts[i], b=pts[(i+1)%pts.length]
+      canvas.drawLine(stroke,cx+a[0]*r,cy+a[1]*r,cx+b[0]*r,cy+b[1]*r)
+    }
+  }
+  const drawTag=(text:string,tx:number,ty:number,size:number)=>{
+    const paths=fullLabels[text]
+    if(!paths) return
+    const ink={color,strokeCap:'round' as const,strokeWidth:Math.max(1.6,strokeWidth*0.95)}
+    for(const path of paths) {
+      for(let i=1;i<path.length;i++) {
+        canvas.drawLine(ink,tx+path[i-1].x*size,ty+path[i-1].y*size,tx+path[i].x*size,ty+path[i].y*size)
       }
     }
-    if(active) {
-      const halfWidth=32+Math.round(30*lift)
-      canvas.drawRect({style:'fill',color:bright},cx-halfWidth,193,2*halfWidth,7,3)
+  }
+  if(sides===100) {
+    const s=r*0.58, off=r*0.56
+    for(const [dx,label] of [[-off,'00'],[off,'0']] as const) {
+      const x=cx+dx
+      const pts:readonly [number,number][]=[[0,-1],[0.86,0],[0,1],[-0.86,0]]
+      for(let i=0;i<pts.length;i++) {
+        const a=pts[i], b=pts[(i+1)%pts.length]
+        canvas.drawLine(stroke,x+a[0]*s,cy+a[1]*s,x+b[0]*s,cy+b[1]*s)
+      }
+      drawTag(label,x,cy,s*1.35)
     }
+    return
+  }
+  if(sides===4) {
+    poly([[0,-0.95],[0.92,0.72],[-0.92,0.72]])
+    drawTag(tag,cx,cy+r*0.18,r*1.15)
+  } else if(sides==='6n') {
+    poly([[-0.76,-0.76],[0.76,-0.76],[0.76,0.76],[-0.76,0.76]])
+    drawTag(tag,cx,cy,r*1.35)
+  } else if(sides===8) {
+    poly([[0,-0.98],[0.88,0],[0,0.98],[-0.88,0]])
+    drawTag(tag,cx,cy,r*1.25)
+  } else if(sides===10) {
+    poly([[0,-0.98],[0.92,-0.12],[0,0.98],[-0.92,-0.12]])
+    drawTag(tag,cx,cy-r*0.04,r*1.25)
+  } else if(sides===12) {
+    const pts:[number,number][]=[]
+    for(let i=0;i<5;i++) {
+      const a=-Math.PI/2+i*2*Math.PI/5
+      pts.push([Math.cos(a)*0.95,Math.sin(a)*0.95])
+    }
+    poly(pts)
+    drawTag(tag,cx,cy+r*0.04,r*1.3)
+  } else {
+    const pts:[number,number][]=[]
+    for(let i=0;i<6;i++) {
+      const a=-Math.PI/2+i*Math.PI/3
+      pts.push([Math.cos(a)*0.96,Math.sin(a)*0.96])
+    }
+    poly(pts)
+    poly([[0,-0.62],[0.56,0.4],[-0.56,0.4]])
+    drawTag(tag,cx,cy+r*0.08,r*1.12)
+  }
+}
+
+function drawPippedIcon(canvas:Canvas,count:number,cx:number,cy:number,scale:number,ink:number,paper:number) {
+  const layouts:Record<number,readonly [number,number][]>={
+    1:[[0,0]],
+    2:[[-28,-14],[28,14]],
+    3:[[0,-26],[-29,24],[29,24]],
+    4:[[-24,-22],[24,-22],[-24,22],[24,22]],
+    5:[[-30,-22],[0,-22],[30,-22],[-17,22],[17,22]],
+    6:[[-32,-22],[0,-22],[32,-22],[-32,22],[0,22],[32,22]]
+  }
+  const half=(count===1?30:count<=3?21:count===4?17:13)*scale
+  const r=Math.max(4,Math.round(half*0.28))
+  const faces=[4,1,3,5,2,0]
+  const pts=layouts[count]??layouts[1]
+  for(let i=0;i<count;i++) {
+    const x=cx+pts[i][0]*scale, y=cy+pts[i][1]*scale
+    canvas.drawRect({style:'fill',color:ink},x-half,y-half,2*half,2*half,r)
+    for(const [a,b] of pips[faces[i%faces.length]]) {
+      canvas.drawCircle({style:'fill',color:paper},x+a*half*0.52,y+b*half*0.52,Math.max(1.6,half*0.18))
+    }
+  }
+}
+
+// Smooth centered carousel menu. Left of default (D6 × 1) are 2–6 pipped D6;
+// right of default are numeric polyhedra D4, D6, D8, D10, D12, D20, D100.
+function drawMenu(canvas:Canvas,selection:number,pos:number) {
+  const bright=0x98ffae, black=0x000000, mid=0x5bc27c, dim=0x35754a
+  const stride=172
+  const activeIdx=selection-1
+  for(let i=0;i<menuItems.length;i++) {
+    const delta=i-pos
+    if(Math.abs(delta)>1.85) continue
+    const focus=Math.max(0,1-Math.abs(delta))
+    const scale=0.76+0.24*focus
+    const cx=270+delta*stride
+    const cy=88-8*focus
+    const w=152*scale, h=132*scale
+    const highlighted=focus>0.55
+    const paper=highlighted?bright:black
+    const ink=highlighted?black:mid
+    canvas.drawRect(
+      highlighted?{style:'fill',color:bright}:{style:'stroke',color:dim,strokeWidth:2.5},
+      cx-w/2,cy-h/2,w,h,Math.round(20*scale)
+    )
+    const item=menuItems[i]
+    if(item.sides===6) drawPippedIcon(canvas,item.size,cx,cy,scale,ink,paper)
+    else drawPolyIcon(canvas,item.sides,item.tag,cx,cy,44*scale,ink,highlighted?2.8:2)
+  }
+  // Directional edge chevrons indicate remaining items on each side.
+  const chevron={color:mid,strokeWidth:2.5,strokeCap:'round' as const}
+  if(activeIdx>0) {
+    canvas.drawLine(chevron,18,76,10,84)
+    canvas.drawLine(chevron,10,84,18,92)
+  }
+  if(activeIdx<menuItems.length-1) {
+    canvas.drawLine(chevron,522,76,530,84)
+    canvas.drawLine(chevron,530,84,522,92)
+  }
+  // Bottom progress dots with the selected slot expanded into a bright pill.
+  const total=menuItems.length
+  const step=14, startX=270-(total-1)*step/2
+  for(let i=0;i<total;i++) {
+    const dist=Math.abs(i-pos)
+    const f=Math.max(0,1-dist)
+    const dotW=5+13*f
+    const color=f>0.5?bright:i===5?0x4f9d69:0x2a5c3b
+    canvas.drawRect({style:'fill',color},startX+i*step-dotW/2,171,dotW,6,3)
   }
 }

@@ -3,7 +3,7 @@ import {appContext,crypto,Button,Column,Custom,Dimension,IMUEvent,KeyEvent,Scrol
 import {Calibration,mapped,validAxes,type Axes} from './direction'
 import {Tray,Gesture,thresholds} from './physics'
 import type {Mode} from './cube'
-import {corners,draw,Frame} from './draw'
+import {corners,draw,Frame,menuItems} from './draw'
 
 const isSix=(sides:Mode)=>sides===6 || sides==='6n'
 function createTray(size:number,sides:Mode=6) {
@@ -14,7 +14,8 @@ function createTray(size:number,sides:Mode=6) {
 }
 let tray=createTray(1)
 const gesture=new Gesture()
-let selection=0 // 0 for play, 1–3 for the highlighted dice count
+let selection=0 // 0 for play, 1..menuItems.length for highlighted carousel slot
+let menuPos=5 // animated float position in menuItems (5 = default D6 × 1)
 const frameMs=20
 let serial=0, drawn=0
 const glyphKey='always_full_glyphs'
@@ -24,7 +25,7 @@ function setGlyphMode(value:boolean) {
   alwaysFull=value
   glyphLabel.set(value?'完整字形  ·  全程显示':'完整字形  ·  减速时显示')
 }
-const snapshot=(lift=0)=>new Frame(tray.dice,selection,lift,++serial,alwaysFull)
+const snapshot=(pos=menuPos)=>new Frame(tray.dice,selection,pos,++serial,alwaysFull)
 const rollLabel=state('投骰子')
 let hudVisible=false, phoneVisible=true
 let finalFrame:{serial:number,finish:()=>void}|undefined
@@ -89,11 +90,14 @@ function summary() {
     const {tens,ones,value}=tray.percentile
     return tens+'0  ·  '+ones+'  →  '+value+' 点'
   }
-  if(!tray.count && !isSix(tray.sides)) return 'D'+tray.sides+'  ·  仅单颗  ·  滑动投骰'
+  if(!tray.count && !isSix(tray.sides)) return 'D'+tray.sides+'  ·  滑动投骰  ·  轻点菜单'
   if(!tray.count) return (tray.sides==='6n'?'D6 数字':'D6')+'  ·  滑动投骰  ·  轻点菜单'
   const faces=tray.faces
-  return faces.length===1 ? faces[0]+' 点' :
-    faces.join(' + ')+'  =  '+faces.reduce((a,b)=>a+b,0)+' 点'
+  if(faces.length===1) return faces[0]+' 点'
+  const sum=faces.reduce((a,b)=>a+b,0)
+  return faces.length<=3
+    ? faces.join(' + ')+'  =  '+sum+' 点'
+    : faces.join('+')+' = '+sum+' 点'
 }
 
 function choose(size:number,sides:Mode=tray.sides) {
@@ -101,8 +105,9 @@ function choose(size:number,sides:Mode=tray.sides) {
   stopMenuFeedback()
   selection=0
   gesture.reset()
+  const maxCount=sides===6?6:sides==='6n'?3:sides===100?2:1
+  size=sides===100?2:Math.max(1,Math.min(maxCount,size))
   const multi=isSix(sides)
-  if(!multi) size=sides===100?2:1
   if(size!==tray.dice.length || sides!==tray.sides) {
     tray=createTray(size,sides)
     shapeLabel.set('骰型 · '+shapeTag(sides)+' '+shapeNames[sides])
@@ -120,37 +125,60 @@ function choose(size:number,sides:Mode=tray.sides) {
   caption.set(summary())
 }
 
-function highlight(size:number) {
+function currentMenuIndex() {
+  if(tray.sides===6) return Math.max(0,Math.min(5,6-tray.dice.length))
+  const idx=menuItems.findIndex(m=>m.sides===tray.sides)
+  return idx>=0?idx:5
+}
+
+function highlight(index:number) {
+  const target=Math.max(0,Math.min(menuItems.length-1,index))
   const moving=selection!==0
   stopMenuFeedback()
-  selection=size
+  const from=moving?menuPos:target
+  selection=target+1
   if(!moving) edgeOpacity.set(0)
   gesture.reset()
-  // Commit the highlight immediately. Only its visual emphasis animates.
-  frame.set(snapshot(moving?1:0))
-  if(moving) {
+  if(!moving || Math.abs(target-from)<0.001) {
+    menuPos=target
+    frame.set(snapshot(target))
+  } else {
     const start=performance.now()
+    const duration=180
     menuTimer=setInterval(()=>{
-      const t=Math.min(1,(performance.now()-start)/160)
-      frame.set(snapshot((1-t)**2))
-      if(t>=1) stopMenuFeedback()
+      const t=Math.min(1,(performance.now()-start)/duration)
+      const ease=1-(1-t)**3
+      menuPos=from+(target-from)*ease
+      frame.set(snapshot(menuPos))
+      if(t>=1) {
+        menuPos=target
+        stopMenuFeedback()
+      }
     },frameMs)
+    frame.set(snapshot(menuPos))
   }
-  caption.set(['','一颗骰子','两颗骰子','三颗骰子'][size]+'    滑动选择  ·  轻点确认')
+  caption.set(menuItems[target].title+'    滑动切换 · 轻点确认')
 }
 
 function tap() {
   if(calibration) { active?.calibrate(); return }
   if(tray.rolling) return
-  if(!isSix(tray.sides)) return
-  if(selection) choose(selection)
-  else highlight(tray.dice.length)
+  if(selection) {
+    const item=menuItems[selection-1]
+    const size=item.sides==='6n' && tray.sides==='6n'?tray.dice.length:item.size
+    choose(size,item.sides)
+  } else {
+    highlight(currentMenuIndex())
+  }
 }
 
 function scroll(step:number) {
   if(calibration) return
   if(!selection) roll()
-  else highlight((selection+step+2)%3+1)
+  else {
+    const next=Math.max(0,Math.min(menuItems.length-1,(selection-1)+step))
+    if(next!==selection-1) highlight(next)
+  }
 }
 
 function animate() {
@@ -161,7 +189,7 @@ function animate() {
   result.set('滚动中…')
   lastDirection.set(describeLaunch())
   active?.clearTouch()
-  const spacing=tray.dice.length===1?40:60
+  const spacing=tray.dice.length===1?40:tray.dice.length<=3?60:80
   const phoneSpacing=40
   let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, nextPhoneDue=-Infinity, pending=0
   let settledAt=0
@@ -504,7 +532,10 @@ class Phone extends UIScene {
       Space(12),Button({label:shapeLabel,disabled:busy}).style(secondary).onClick(()=>{
         choose(1,shapes[(shapes.indexOf(tray.sides)+1)%shapes.length])
       }),
-      Space(12),Button({label:modeLabel,disabled:countDisabled}).style(secondary).onClick(()=>choose(tray.dice.length%3+1)),
+      Space(12),Button({label:modeLabel,disabled:countDisabled}).style(secondary).onClick(()=>{
+        const maxCount=tray.sides===6?6:3
+        choose(tray.dice.length%maxCount+1)
+      }),
       Space(12),Button({label:glyphLabel}).style(secondary).onClick(()=>{
         glyphChanged=true
         setGlyphMode(!alwaysFull)
@@ -521,7 +552,7 @@ class Phone extends UIScene {
         gesture.reset()
         sensitivity.set(angleLabel())
       }),Space(12),Button({label:'连接眼镜 / 重试头动'}).style(secondary).onClick(()=>void connect()),
-      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。点击骰型切换 D6、数字 D6、D4、D8、D10、D12、D20、D100。D100 固定两颗十面骰，双位数读十位，单个数字读个位，00 和 0 合为 100。D4 至 D20 中除 D6 外限单颗。D6 与数字 D6 可轻点镜腿打开数量菜单，滑动选择 1 至 3 颗，轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
+      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。任意骰型下轻点镜腿均可打开轮盘菜单并定位到当前骰子：向左滑选择 2–6 颗普通六面骰，向右滑选择数字 D4 至 D100，再次轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
         .style({width:full,fontSize:15,textColor:0xbad1d6}),Space(30)
     ]).style({width:full,padding:{left:20,right:20,top:0,bottom:0}})])
       .style({width:full,height:full,background:0x09131f})

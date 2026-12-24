@@ -105,16 +105,24 @@ export class Die {
     this.place=place
     this.numeric=numeric
     this.drawFace=drawFace
-    const width=540/total
     this.sides=sides
-    this.radius=total===1?62.4:50
-    this.margin=total===1?66:54
+    this.radius=total===1?62.4:total<=3?50:36
+    this.margin=total===1?66:total<=3?54:40
     if(sides!==6) {
       const [x,y,z]=faceNormal(this.orientation,1,sides)
       this.orientation=turn(y,-x,0,Math.acos(z))
     }
-    if(total>1) this.y+=index%2===0?-14:14
-    this.x=(index+0.5)*width
+    if(total<=3) {
+      if(total>1) this.y+=index%2===0?-14:14
+      this.x=(index+0.5)*(540/total)
+    } else {
+      const top=Math.ceil(total/2)
+      const row=index<top?0:1
+      const cols=row===0?top:total-top
+      const col=row===0?index:index-top
+      this.x=(col+0.5)*(540/cols)
+      this.y=row===0?68:152
+    }
   }
   y=110
   orientation:Rotation=[0,0,0,1]
