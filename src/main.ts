@@ -159,7 +159,8 @@ function animate() {
   lastDirection.set(describeLaunch())
   active?.clearTouch()
   const spacing=tray.dice.length===1?40:60
-  let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, pending=0
+  const phoneSpacing=40
+  let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, nextPhoneDue=-Infinity, pending=0
   let settledAt=0
   function finish() {
     tray.commit()
@@ -187,7 +188,7 @@ function animate() {
       // Motion resumed before the last draw. Discard the obsolete callback.
       finalFrame=undefined
       last=now-frameMs
-      lastSent=nextDue=-Infinity
+      lastSent=nextDue=nextPhoneDue=-Infinity
     }
     // When triggered by IMU (e.g. phone locked & setInterval throttled) or HUD
     // draw catch-up, skip redundant sub-frame calls.
@@ -207,14 +208,17 @@ function animate() {
     // to the deadline, and restart the cadence after a late callback.
     const sendHud=tray.ready || (hudVisible && now+3>=nextDue &&
       (drawn>=pending || now-lastSent>=320))
-    const sendPhone=phoneVisible
+    const sendPhone=phoneVisible && (tray.ready || now+3>=nextPhoneDue)
     if(sendPhone || sendHud || tray.ready) {
       const pose=snapshot()
       if(tray.ready) {
         settledAt=now
         finalFrame={serial:pose.serial,finish}
       }
-      if(sendPhone) phoneFrame.set(pose)
+      if(sendPhone) {
+        nextPhoneDue=Math.max(now,nextPhoneDue)+phoneSpacing
+        phoneFrame.set(pose)
+      }
       if(sendHud) {
         pending=pose.serial
         lastSent=now

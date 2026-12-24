@@ -20,7 +20,7 @@ function seeded(seed) {
   return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
 }
 
-test('final face grows continuously for the last 440 ms and scores without a hold',()=>{
+test('final face grows continuously for the last 560 ms and scores without a hold',()=>{
   let expected=1
   const d=new Die(()=>expected), random=seeded(921)
   const seen=new Set()
@@ -28,11 +28,11 @@ test('final face grows continuously for the last 440 ms and scores without a hol
     expected=i%6+1
     assert.ok(d.launch(1,1,random))
     assert.equal(d.launch(),false)
-    d.advance(0.63)
+    d.advance(0.77)
     const face=front(d.orientation).index+1
     assert.equal(face,expected)
     let depth=0
-    for(let n=0;n<22;n++) {
+    for(let n=0;n<28;n++) {
       const f=front(d.orientation)
       assert.equal(f.index+1,face)
       assert.ok(f.normal[2]>=depth-1e-12)
@@ -92,7 +92,7 @@ for(const axes of [true,false]) test('sustained shaking, release, resume and loc
     assert.notEqual(die.orientation,before)
     assert.equal(die.count,0)
   }
-  die.advance(0.64)
+  die.advance(0.78)
   assert.ok(die.rolling)
   for(let i=0;i<60;i++) { send(1,1); die.advance(0.02) }
   assert.ok(die.rolling)
@@ -351,8 +351,8 @@ for(const sides of [4,8]) test('D'+sides+' aligns each numbered face through sha
   for(let face=1;face<=sides;face++){
     const tray=new Tray(3,()=>face,undefined,sides)
     tray.launch(-1,0,rng)
-    tray.advance(0.64)
-    for(let i=0;i<24;i++){
+    tray.advance(0.78)
+    for(let i=0;i<30;i++){
       for(const d of tray.dice) {
         const visible=visibleFaces(d.orientation,sides)
         assert.equal(visible.reduce((a,b)=>a.normal[2]>b.normal[2]?a:b).index+1,face)
@@ -373,8 +373,8 @@ for(const sides of [10,12,20]) test('D'+sides+' keeps every result facing forwar
   const d=tray.dice[0]
   for(;face<=sides;face++) {
     tray.launch(-1,0,rng)
-    tray.advance(0.64)
-    for(let i=0;i<24;i++){
+    tray.advance(0.78)
+    for(let i=0;i<30;i++){
       const visible=visibleFaces(d.orientation,sides)
       const lead=visible.reduce((a,b)=>a.normal[2]>b.normal[2]?a:b)
       assert.equal(lead.index+1,face)
