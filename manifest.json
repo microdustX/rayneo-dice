@@ -1,0 +1,10 @@
+{
+  "package":"com.local.orbitdice",
+  "version":"0.1.0+1",
+  "name":"@string/app_name",
+  "lang":"system",
+  "icon":"res/app_icon.svg",
+  "permissions":["sensors"],
+  "scenes":{"phone":"always","glasses":"flexible"},
+  "networkHosts":[]
+}

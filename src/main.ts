@@ -1,0 +1,496 @@
+import {appContext,crypto,Button,Column,Custom,Dimension,IMUEvent,KeyEvent,Scroll,Space,Stack,
+  Text,TouchEvent,UIScene,sensors,storage,state,type State,type IMULease,type InputEvent,type Size,type UI} from 'rapp'
+import {Calibration,mapped,validAxes,type Axes} from './direction'
+import {Tray,Gesture,thresholds} from './physics'
+import type {Mode} from './cube'
+import {corners,draw,Frame} from './draw'
+
+function createTray(size:number,sides:Mode=6) {
+  return new Tray(size,()=>crypto.randomInt(1,sides===100?11:sides+1),()=>{
+    result.set('随机数不可用，请重试')
+    caption.set('本轮未开始，请重试')
+  },sides)
+}
+let tray=createTray(1)
+const gesture=new Gesture()
+let selection=0 // 0 for play, 1–3 for the highlighted dice count
+const frameMs=40
+let serial=0, drawn=0
+const glyphKey='always_full_glyphs'
+let alwaysFull=false, glyphChanged=false
+const glyphLabel=state('完整字形  ·  减速时显示')
+function setGlyphMode(value:boolean) {
+  alwaysFull=value
+  glyphLabel.set(value?'完整字形  ·  全程显示':'完整字形  ·  减速时显示')
+}
+const snapshot=(lift=0)=>new Frame(tray.dice,selection,lift,++serial,alwaysFull)
+const rollLabel=state('投骰子')
+let hudVisible=false
+let finalFrame:{serial:number,finish:()=>void}|undefined
+let menuTimer:ReturnType<typeof setInterval>|undefined
+function stopMenuFeedback() {
+  if(menuTimer!==undefined) clearInterval(menuTimer)
+  menuTimer=undefined
+}
+const initial=snapshot(), edgeOpacity=state(1)
+const frame=state(initial), phoneFrame=state(initial), result=state('准备投骰'), caption=state('D6  ·  滑动投骰  ·  轻点菜单')
+const angleLabel=()=>'起投角度 · 左右 '+gesture.degrees+'° / 上下 '+gesture.verticalDegrees+'°'
+const status=state('正在连接眼镜…'), sensitivity=state(angleLabel())
+const history=state('最近点数'), busy=state(false)
+const countDisabled=state(false)
+function setBusy(value:boolean) {
+  busy.set(value)
+  countDisabled.set(value || tray.sides!==6)
+}
+const recent:number[]=[]
+let timer:ReturnType<typeof setInterval>|undefined
+let active:Glasses|undefined
+
+const horizontalLabel=state('左右方向 · 原向'), verticalLabel=state('上下方向 · 原向')
+const lastDirection=state('等待起投')
+let reverseX=false, reverseY=false
+function setAxes(x:boolean,y:boolean) {
+  reverseX=x
+  reverseY=y
+  horizontalLabel.set('左右方向 · '+(x?'反转':'原向'))
+  verticalLabel.set('上下方向 · '+(y?'反转':'原向'))
+  gesture.reset()
+}
+
+function describeLaunch() {
+  const {launchX:x,launchY:y}=tray
+  if(!x && !y) return '自由起投'
+  const sector=(Math.round(Math.atan2(y,x)*4/Math.PI)+8)%8
+  return '起投方向  ·  '+['向右','右下','向下','左下','向左','左上','向上','右上'][sector]
+}
+
+const calibrationLabel=state('校准头动方向')
+let calibration:Calibration|undefined
+function cancelCalibration() {
+  if(!calibration) return
+  calibration=undefined
+  gesture.reset()
+  setBusy(false)
+  caption.set(summary())
+  calibrationLabel.set('校准头动方向')
+}
+
+const shapes:Mode[]=[6,4,8,10,12,20,100]
+const shapeNames={4:'四面骰',6:'六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
+const shapeLabel=state('骰型 · D6 六面骰')
+const modeLabel=state('骰子数量  ·  1 颗')
+
+function summary() {
+  if(tray.sides===100) {
+    if(!tray.count) return 'D100  ·  十位骰 + 个位骰'
+    const {tens,ones,value}=tray.percentile
+    return tens+'0  ·  '+ones+'  →  '+value+' 点'
+  }
+  if(!tray.count && tray.sides!==6) return 'D'+tray.sides+'  ·  仅单颗  ·  滑动投骰'
+  if(!tray.count) return 'D'+tray.sides+'  ·  滑动投骰  ·  轻点菜单'
+  const faces=tray.faces
+  return faces.length===1 ? faces[0]+' 点' :
+    faces.join(' + ')+'  =  '+faces.reduce((a,b)=>a+b,0)+' 点'
+}
+
+function choose(size:number,sides:Mode=tray.sides) {
+  if(tray.rolling) return
+  stopMenuFeedback()
+  selection=0
+  gesture.reset()
+  if(sides!==6) size=sides===100?2:1
+  if(size!==tray.dice.length || sides!==tray.sides) {
+    tray=createTray(size,sides)
+    shapeLabel.set('骰型 · D'+sides+' '+shapeNames[sides])
+    recent.length=0
+    history.set('最近点数')
+    result.set('准备投骰')
+    lastDirection.set('等待起投')
+    countDisabled.set(busy.get() || sides!==6)
+    modeLabel.set(sides===100?'百分骰  ·  十位 + 个位':sides!==6?'骰子数量  ·  仅单颗':'骰子数量  ·  '+size+' 颗')
+  }
+  edgeOpacity.set(1)
+  const pose=snapshot()
+  frame.set(pose)
+  phoneFrame.set(pose)
+  caption.set(summary())
+}
+
+function highlight(size:number) {
+  const moving=selection!==0
+  stopMenuFeedback()
+  selection=size
+  if(!moving) edgeOpacity.set(0)
+  gesture.reset()
+  // Commit the highlight immediately. Only its visual emphasis animates.
+  frame.set(snapshot(moving?1:0))
+  if(moving) {
+    const start=performance.now()
+    menuTimer=setInterval(()=>{
+      const t=Math.min(1,(performance.now()-start)/160)
+      frame.set(snapshot((1-t)**2))
+      if(t>=1) stopMenuFeedback()
+    },frameMs)
+  }
+  caption.set(['','一颗骰子','两颗骰子','三颗骰子'][size]+'    滑动选择  ·  轻点确认')
+}
+
+function tap() {
+  if(calibration) { active?.calibrate(); return }
+  if(tray.rolling) return
+  if(tray.sides!==6) return
+  if(selection) choose(selection)
+  else highlight(tray.dice.length)
+}
+
+function scroll(step:number) {
+  if(calibration) return
+  if(!selection) roll()
+  else highlight((selection+step+2)%3+1)
+}
+
+function animate() {
+  if(timer!==undefined || !tray.rolling) return
+  gesture.reset()
+  setBusy(true)
+  caption.set('')
+  result.set('滚动中…')
+  lastDirection.set(describeLaunch())
+  active?.clearTouch()
+  const spacing=tray.dice.length===1?80:120
+  let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, pending=0
+  let settledAt=0
+  function finish() {
+    tray.commit()
+    caption.set(summary())
+    const total=tray.faces.reduce((a,b)=>a+b,0)
+    result.set(tray.dice.length===1?'第 '+tray.count+' 次   ·   '+summary():summary())
+    recent.unshift(total)
+    recent.length=Math.min(recent.length,8)
+    history.set((tray.faces.length===1?'最近点数    ':'最近总点    ')+recent.join('  '))
+    clearInterval(timer)
+    timer=undefined
+    finalFrame=undefined
+    gesture.reset()
+    setBusy(false)
+    rollLabel.set('投骰子')
+  }
+  timer=setInterval(()=>{
+    const now=performance.now()
+    if(finalFrame) {
+      if(tray.ready) {
+        if(!hudVisible || now-settledAt>=320) finish()
+        return
+      }
+      // Motion resumed before the last draw. Discard the obsolete callback.
+      finalFrame=undefined
+      last=now-frameMs
+      lastSent=nextDue=-Infinity
+    }
+    // A late host callback must not skip the entire readable landing.
+    tray.advance(Math.max(0,Math.min(0.064,(now-last)/1000)),true)
+    last=now
+    const pose=snapshot()
+    if(tray.ready) {
+      settledAt=now
+      finalFrame={serial:pose.serial,finish}
+    }
+    phoneFrame.set(pose)
+    // Drop stale intermediate poses under load. Never queue or skip the result.
+    // A slightly early tick should not cost another 40 ms. Anchor early
+    // sends to the deadline, and restart the cadence after a late callback.
+    if(tray.ready || (hudVisible && now+3>=nextDue &&
+        (drawn>=pending || now-lastSent>=320))) {
+      pending=pose.serial
+      lastSent=now
+      nextDue=Math.max(now,nextDue)+spacing
+      frame.set(pose)
+    }
+    if(tray.ready && !hudVisible) finish()
+  },frameMs)
+}
+function roll() {
+  if(calibration || tray.rolling) return
+  if(selection) choose(tray.dice.length)
+  if(tray.launch()) animate()
+}
+
+const full=Dimension.percent(1), mint=0xabf9cd, night=0x101b29
+function board(glasses:boolean,width:number|State<number>,height:number|State<number>) {
+  return Custom({bind:glasses?frame:phoneFrame,draw:({canvas,context,rect})=>{
+    if(!rect) return
+    canvas.save()
+    const scale=Math.min(rect.width/540,rect.height/220)
+    canvas.translate(rect.x+(rect.width-540*scale)/2,rect.y+(rect.height-220*scale)/2)
+    canvas.scale(scale,scale)
+    draw(canvas,context,glasses)
+    canvas.restore()
+    if(glasses) {
+      drawn=Math.max(drawn,context.serial)
+      // Host draw completion only. Defer state writes until outside the draw.
+      const final=finalFrame
+      if(final && final.serial===context.serial) {
+        void Promise.resolve().then(()=>{
+          if(finalFrame===final && tray.ready) final.finish()
+        })
+      }
+    }
+  }}).style({width,height,background:glasses?0x000000:night,borderRadius:glasses?0:18})
+}
+
+class Glasses extends UIScene {
+  private lease?:IMULease
+  private generation=0
+  private visible=false
+  private touch?:TouchEvent
+  private moved=false
+
+  private axes?:Axes
+  private profile=''
+  private saveAxes() {
+    void storage.set('flip_'+this.profile,{x:reverseX,y:reverseY})
+      .catch(()=>status.set('方向设置仅本次有效'))
+  }
+  flip(horizontal:boolean) {
+    if(!this.lease || (!this.axes && this.lease.coordinateFrame!=='device')) {
+      status.set('请先连接眼镜并校准头动方向')
+      return
+    }
+    if(calibration || tray.rolling) return
+    setAxes(horizontal?!reverseX:reverseX,horizontal?reverseY:!reverseY)
+    this.saveAxes()
+    this.showStatus()
+  }
+  private showStatus() {
+    if(!this.lease) return
+    const name=this.lease.source==='simulated'?'模拟头动':'眼镜头动'
+    status.set(name+(this.axes?' · 方向已校准':this.lease.coordinateFrame==='device'?'已开启':' · 请校准方向'))
+  }
+  calibrate() {
+    if(calibration) { cancelCalibration(); this.showStatus(); return }
+    if(tray.rolling) return
+    if(!this.lease) { status.set('请先连接眼镜并开启头动'); return }
+    if(selection) choose(tray.dice.length)
+    gesture.reset()
+    calibration=new Calibration()
+    setBusy(true)
+    calibrationLabel.set('取消校准')
+    caption.set(calibration.prompt)
+    status.set(calibration.prompt)
+  }
+  private stop() {
+    cancelCalibration()
+    this.axes=undefined
+    this.touch=undefined
+    this.generation++
+    gesture.reset()
+    const old=this.lease
+    this.lease=undefined
+    if(old) void old.stop().catch(e=>console.warn(String(e)))
+  }
+  async enable() {
+    if(!this.visible || this.lease) return
+    const id=++this.generation
+    try {
+      const caps=await sensors.imu.capabilities({target:'glasses'})
+      if(id!==this.generation) return
+      if(!caps.available || !caps.components.includes('gyroscope') || !caps.coordinateFrames.length) {
+        status.set('眼镜未提供陀螺仪，可滑动投骰')
+        return
+      }
+      const coordinateFrame=caps.coordinateFrames.includes('device')?'device':'sensor'
+      const lease=await sensors.imu.start({target:'glasses',components:['gyroscope'],
+        frequencyHz:Math.max(caps.minFrequencyHz,Math.min(50,caps.maxFrequencyHz)),coordinateFrame})
+      if(id!==this.generation) { await lease.stop(); return }
+      this.lease=lease
+      gesture.reset()
+      const native=lease.components?.find(c=>c.component==='gyroscope')?.nativeFrameId
+      this.profile='directions_v1_'+[lease.source,lease.coordinateFrame,caps.mountingProfileId,native].join('_')
+      setAxes(false,false)
+      this.showStatus()
+      try {
+        const [saved,flips]=await Promise.all([
+          storage.get<Axes>(this.profile),storage.get<{x:boolean,y:boolean}>('flip_'+this.profile)
+        ])
+        if(this.lease!==lease || calibration || this.axes) return
+        // Correct the reported horizontal inversion for the existing calibration.
+        // New measurements already use the wearer's right/down reference.
+        setAxes(flips?.x??(lease.coordinateFrame==='sensor' && validAxes(saved)),flips?.y??false)
+        if(this.lease===lease && !calibration && !this.axes && validAxes(saved)) {
+          this.axes=saved
+          gesture.reset()
+          this.showStatus()
+        }
+      } catch { /* Calibration also works in memory if storage is unavailable. */ }
+    } catch(e) {
+      if(id===this.generation) status.set('头动未开启，请检查授权或重试')
+      console.warn(String(e))
+    }
+  }
+  protected override onCreate() {
+    active=this
+    const show=(visible:boolean)=>{
+      this.visible=visible
+      if(active===this) hudVisible=visible
+      if(visible) void this.enable()
+      else {
+        this.stop()
+        if(selection) choose(tray.dice.length)
+        status.set('眼镜已暂停，可用手机投骰')
+      }
+    }
+    const off=appContext.onSceneVisibilityChanged(e=>{
+      if(e.target==='glasses') show(e.visible)
+    })
+    const unsubscribe=sensors.imu.onStopped(e=>{
+      if(e.target==='glasses' && this.lease?.streamId===e.streamId) {
+        this.stop()
+        status.set('头动已暂停，请重新连接')
+      }
+    })
+    this.container.registerSceneCleanup(()=>{
+      off()
+      unsubscribe()
+      show(false)
+      if(active===this) active=undefined
+    })
+    show(appContext.isSceneVisible('glasses'))
+  }
+  clearTouch() {
+    this.touch=undefined
+    this.moved=false
+  }
+  protected override onInputEvent(e:InputEvent) {
+    if(!this.visible || (tray.rolling && !(e instanceof IMUEvent))) { this.clearTouch(); return }
+    if(e instanceof IMUEvent) {
+      if(selection || !this.lease || e.streamId!==this.lease.streamId || !e.gyroscope) return
+      if(e.gyroscope.accuracy==='unreliable') { gesture.reset(); return }
+      if(calibration) {
+        const prompt=calibration.prompt
+        const axes=calibration.feed(e.gyroscope)
+        if(axes) {
+          this.axes=axes
+          setAxes(false,false)
+          this.saveAxes()
+          cancelCalibration()
+          this.showStatus()
+          void storage.set(this.profile,axes).catch(()=>status.set('方向已校准 · 仅本次使用'))
+        } else if(prompt!==calibration.prompt) {
+          caption.set(calibration.prompt)
+          status.set(calibration.prompt)
+        }
+        return
+      }
+      const directed=!!this.axes || this.lease.coordinateFrame==='device'
+      const raw=this.axes?mapped(e.gyroscope,this.axes):e.gyroscope
+      gesture.feed({timestampUs:raw.timestampUs,clockId:raw.clockId,
+        x:directed && reverseY?-raw.x:raw.x,
+        y:directed && reverseX?-raw.y:raw.y,
+        z:directed && reverseX?-raw.z:raw.z},tray,directed)
+      animate()
+    } else if(e instanceof TouchEvent) {
+      if(e.legacyClick) { this.touch=undefined; tap(); return }
+      if(e.phase==='start') { this.touch=e; this.moved=false; return }
+      const start=this.touch
+      if(!start || e.pointerId!==start.pointerId) return
+      if(e.phase==='cancel') { this.touch=undefined; return }
+      const dx=e.x-start.x, dy=e.y-start.y
+      const distance=Math.abs(dx)>=Math.abs(dy)?dx:dy
+      if(Math.abs(distance)>=12) this.moved=true
+      // In the menu respond at threshold, then consume the rest of this swipe.
+      if(Math.abs(distance)>=18 && (selection || e.phase==='end')) {
+        this.touch=undefined
+        scroll(Math.sign(distance))
+      } else if(e.phase==='end') {
+        this.touch=undefined
+        if(!this.moved && e.timestamp-start.timestamp<=450) tap()
+      }
+    } else if(e instanceof KeyEvent && !e.repeat) {
+      if(e.key==='Enter'||e.key===' '||[13,23,66].includes(e.code)) tap()
+      else if(['ArrowLeft','ArrowUp'].includes(e.key??'') || [19,21,37,38].includes(e.code)) scroll(-1)
+      else if(['ArrowRight','ArrowDown'].includes(e.key??'') || [20,22,39,40].includes(e.code)) scroll(1)
+    }
+  }
+  protected override buildContent():UI {
+    return Column({align:'center'},[
+      Stack({gravity:'center'},[
+        board(true,540,188),
+        Custom({draw:corners}).style({width:540,height:188,opacity:edgeOpacity})
+      ]).style({width:540,height:188}),
+      Text({str:caption,gravity:'center'}).style({width:540,height:32,fontSize:25,textColor:0x83ff99})
+    ]).style({width:540,height:220,background:0x000000})
+  }
+}
+
+let connecting=false
+async function connect() {
+  if(connecting) return
+  connecting=true
+  try {
+    if(active && appContext.isSceneVisible('glasses')) await active.enable()
+    else {
+      await appContext.runScene(Glasses,{on:'glasses'})
+      if(!appContext.isSceneVisible('glasses')) status.set('等待眼镜显示，可用手机投骰')
+    }
+  } catch(e) {
+    status.set('眼镜未连接，可用手机投骰')
+    console.warn(String(e))
+  } finally { connecting=false }
+}
+
+class Phone extends UIScene {
+  private w=state(320)
+  private h=state(150)
+  protected override onResize(s:Size) {
+    super.onResize(s)
+    const width=Math.max(1,Math.min(520,s.width-40))
+    this.w.set(width)
+    this.h.set(Math.round(width*220/540))
+  }
+  protected override buildContent():UI {
+    const secondary={width:full,height:48,borderRadius:14,fontSize:16,textColor:mint,
+      background:{normal:0x1c3540,focused:0x284f54,disabled:0x192733}}
+    return Scroll({},[Column({align:'center'},[
+      Space(26),Text({str:'随动骰子'}).style({fontSize:25,textColor:mint}),
+      Space(12),Text({str:status}).style({fontSize:14,textColor:0xbad1d6}),
+      Space(22),board(false,this.w,this.h),Space(18),
+      Text({str:result}).style({fontSize:30,textColor:0xffffff}),
+      Space(6),Text({str:lastDirection}).style({fontSize:16,textColor:mint}),
+      Space(12),Text({str:history}).style({fontSize:15,textColor:0xbad1d6}),Space(24),
+      Button({label:rollLabel,disabled:busy}).style({...secondary,height:56,fontSize:20,
+        textColor:night,background:{normal:mint,focused:0xd8ffeb,disabled:0x719288}}).onClick(roll),
+      Space(12),Button({label:shapeLabel,disabled:busy}).style(secondary).onClick(()=>{
+        choose(1,shapes[(shapes.indexOf(tray.sides)+1)%shapes.length])
+      }),
+      Space(12),Button({label:modeLabel,disabled:countDisabled}).style(secondary).onClick(()=>choose(tray.dice.length%3+1)),
+      Space(12),Button({label:glyphLabel}).style(secondary).onClick(()=>{
+        glyphChanged=true
+        setGlyphMode(!alwaysFull)
+        void storage.set(glyphKey,alwaysFull).catch(()=>status.set('字形设置仅本次生效'))
+      }),
+      Space(12),Button({label:calibrationLabel}).style(secondary).onClick(()=>{
+        if(active) active.calibrate()
+        else status.set('请先连接眼镜并开启头动')
+      }),
+      Space(12),Button({label:horizontalLabel,disabled:busy}).style(secondary).onClick(()=>active?.flip(true)),
+      Space(12),Button({label:verticalLabel,disabled:busy}).style(secondary).onClick(()=>active?.flip(false)),
+      Space(12),Button({label:sensitivity}).style(secondary).onClick(()=>{
+        gesture.degrees=thresholds[(thresholds.indexOf(gesture.degrees)+1)%thresholds.length]
+        gesture.reset()
+        sensitivity.set(angleLabel())
+      }),Space(12),Button({label:'连接眼镜 / 重试头动'}).style(secondary).onClick(()=>void connect()),
+      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。点击骰型切换 D6、D4、D8、D10、D12、D20、D100。D100 固定两颗十面骰，双位数读十位，单个数字读个位，00 和 0 合为 100。D4 至 D20 中除 D6 外限单颗。D6 可轻点镜腿打开数量菜单，滑动选择 1 至 3 颗，轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
+        .style({width:full,fontSize:15,textColor:0xbad1d6}),Space(30)
+    ]).style({width:full,padding:{left:20,right:20,top:0,bottom:0}})])
+      .style({width:full,height:full,background:0x09131f})
+  }
+}
+
+export async function main() {
+  await appContext.runScene(Phone,{on:'phone'})
+  // Never block the first frame or overwrite a tap while storage is loading.
+  void storage.get<boolean>(glyphKey).then(saved=>{
+    if(!glyphChanged) setGlyphMode(saved===true)
+  }).catch(()=>{})
+  await connect()
+}

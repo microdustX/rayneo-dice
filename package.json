@@ -1,0 +1,14 @@
+{
+  "name": "com.local.orbitdice",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "rapp dev",
+    "build": "rapp build",
+    "check": "rapp check",
+    "test": "rapp build && node --test tests/*.mjs"
+  },
+  "devDependencies": {
+    "@rayneo/rapp-pack": "1.0.0"
+  }
+}
