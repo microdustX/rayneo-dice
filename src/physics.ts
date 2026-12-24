@@ -134,15 +134,15 @@ export class Die {
   private impulse:Rotation=[0,0,0,1]
   private landing?:Rotation
   private normal=[0,0,1]
-  private readonly coast=0.20
-  private readonly brake=0.38
-  private readonly settle=0.56
+  private readonly coast=0.16
+  private readonly brake=0.32
+  private readonly settle=0.44
 
   launch(dx=0,dy=0,random=Math.random,prepared?:number) {
     if (this.rolling) return false
     this.target=checkFace(prepared===undefined?this.drawFace():prepared,this.sides)
     this.rolling=true
-    this.idle=-0.18
+    this.idle=-0.14
     this.signal=0
     this.restartMotion=0
     this.landing=undefined
@@ -160,11 +160,11 @@ export class Die {
     this.directed=directed
     // A small speed difference separates simultaneous throws without changing direction.
     const gain=this.margin===66?1:0.85+0.3*random()
-    const speed=Math.min(560,176/Math.max(0.01,Math.abs(vertical)))
-    this.vx=horizontal*gain*(directed?speed:560)
-    this.vy=vertical*gain*(directed?speed:260)
-    this.spinX=-7*vertical
-    this.spinY=8*horizontal
+    const speed=Math.min(640,200/Math.max(0.01,Math.abs(vertical)))
+    this.vx=horizontal*gain*(directed?speed:640)
+    this.vy=vertical*gain*(directed?speed:300)
+    this.spinX=-8.5*vertical
+    this.spinY=9.5*horizontal
     return true
   }
 
@@ -223,14 +223,15 @@ export class Die {
       this.plan={base:this.orientation,start,adjust:arc(faceNormal(this.orientation,this.target,this.sides),goal)}
     }
     const {base,start,adjust}=this.plan
-    const t=Math.min(1,(this.idle-start)/(0.46-start))
+    const steerEnd=this.coast+this.brake-0.10
+    const t=Math.min(1,(this.idle-start)/Math.max(0.08,steerEnd-start))
     const correction=turn(adjust.x,adjust.y,adjust.z,adjust.angle*t*t*(3-2*t))
     const spin=turn(this.spinX,this.spinY,0,speed*(this.spinTime(this.idle)-this.spinTime(start)))
     this.orientation=compose(spin,compose(correction,base))
   }
 
   private rotate(dt:number) {
-    if(this.idle>=0.08) {
+    if(this.idle>=0.06) {
       this.steer(dt)
       this.age+=dt
       return

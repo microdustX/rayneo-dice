@@ -14,7 +14,7 @@ function createTray(size:number,sides:Mode=6) {
 let tray=createTray(1)
 const gesture=new Gesture()
 let selection=0 // 0 for play, 1–3 for the highlighted dice count
-const frameMs=30
+const frameMs=20
 let serial=0, drawn=0
 const glyphKey='always_full_glyphs'
 let alwaysFull=false, glyphChanged=false
@@ -158,7 +158,7 @@ function animate() {
   result.set('滚动中…')
   lastDirection.set(describeLaunch())
   active?.clearTouch()
-  const spacing=tray.dice.length===1?60:90
+  const spacing=tray.dice.length===1?40:60
   let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, pending=0
   let settledAt=0
   function finish() {

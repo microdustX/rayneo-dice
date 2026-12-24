@@ -183,7 +183,7 @@ test('single menu draws 1, 2, 3 dice and moves the inverted tile with the select
 test('a late timer callback cannot skip the slow landing',async()=>{
   const h=await host()
   h.key(22)
-  for(let i=0;i<45;i++) h.step(20)
+  for(let i=0;i<35;i++) h.step(20)
   h.step(1000)
   assert.ok(h.running())
   h.finish()
@@ -200,8 +200,8 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   touch('move',19)
   assert.equal(view().selection,2)
   assert.equal(view().lift,1)
-  assert.equal(h.interval(),30)
-  h.step(30)
+  assert.equal(h.interval(),20)
+  h.step(20)
   assert.ok(view().lift>0 && view().lift<1)
   touch('move',100)
   touch('end',100)
@@ -213,7 +213,7 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   assert.equal(view().dice.length,3)
   assert.ok(!h.running())
   h.key(21)
-  assert.equal(h.interval(),30)
+  assert.equal(h.interval(),20)
   h.finish()
 })
 
@@ -298,7 +298,7 @@ test('delayed HUD: manual repeats are ignored, motion resumes twice and scores o
   let i=0
   launch.click()
   for(let round=0;round<2;round++) {
-    for(let n=0;n<(round===0?34:30);n++) h.step(40)
+    for(let n=0;n<(round===0?55:48);n++) h.step(20)
     assert.ok(text().includes('滚动中…'))
     assert.ok(text().includes('最近点数'))
     const parked=hud.bind.get()
@@ -307,10 +307,10 @@ test('delayed HUD: manual repeats are ignored, motion resumes twice and scores o
     h.key(23)
     launch.click()
     for(let n=0;n<15;n++) h.gyro(1,++i,0.08)
-    h.step(40)
+    h.step(20)
     assert.equal(parked,hud.bind.get())
     for(let n=0;n<12;n++) h.gyro(1,++i,1)
-    h.step(40)
+    h.step(20)
     assert.ok(text().includes('滚动中…'))
     assert.notDeepEqual(parked.dice,hud.bind.get().dice)
     assert.ok(text().includes('最近点数'))
@@ -323,13 +323,13 @@ test('delayed HUD: manual repeats are ignored, motion resumes twice and scores o
 test('hiding the HUD during a provisional result releases the phone',async()=>{
   const h=await host()
   h.key(22)
-  for(let n=0;n<40;n++) h.step(40)
+  for(let n=0;n<56;n++) h.step(20)
   assert.ok(h.running())
   h.visibility(false)
-  h.step(40)
+  h.step(20)
   assert.ok(!h.running())
   h.nodes.phone.find(n=>n.label?.get?.()==='投骰子').click()
-  for(let n=0;n<36 && h.running();n++) h.step(40)
+  for(let n=0;n<56 && h.running();n++) h.step(20)
   assert.ok(!h.running())
   assert.ok(h.nodes.phone.some(n=>n.str?.get?.()?.startsWith('第 2 次')))
 })
@@ -373,9 +373,9 @@ test('only the matching final HUD draw releases the round, without a timer tick'
   const h=await host()
   const hud=h.nodes.glasses.find(n=>n.bind)
   h.key(22)
-  h.step(40)
+  h.step(20)
   const stale=hud.bind.get()
-  for(let n=1;n<34;n++) h.step(40)
+  for(let n=1;n<55;n++) h.step(20)
   renderHud(hud,stale)
   await flush()
   assert.ok(h.running())
@@ -393,13 +393,13 @@ test('resuming before the HUD draw invalidates the provisional frame',async()=>{
   const h=await host()
   const hud=h.nodes.glasses.find(n=>n.bind)
   h.key(22)
-  for(let i=0;i<34;i++) h.step(40)
+  for(let i=0;i<55;i++) h.step(20)
   const parked=hud.bind.get()
   for(let i=0;i<12;i++) h.gyro(1,i,1)
   renderHud(hud,parked)
   await flush()
   assert.ok(h.running())
-  h.step(40)
+  h.step(20)
   assert.notEqual(hud.bind.get(),parked)
   h.finish()
 })
@@ -407,7 +407,7 @@ test('resuming before the HUD draw invalidates the provisional frame',async()=>{
 test('missing HUD callback times out after 320ms, without a multi-second wait',async()=>{
   const h=await host()
   h.key(22)
-  for(let i=0;i<34;i++) h.step(40)
+  for(let i=0;i<55;i++) h.step(20)
   assert.ok(h.running())
   h.step(320)
   assert.ok(!h.running())
@@ -491,7 +491,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
         }
       }
       assert.equal(lines,expected)
-      if(i<9) assert.ok(lines<=({4:22,8:32,10:44,12:56,20:76,100:104})[sides])
+      if(i<7) assert.ok(lines<=({4:22,8:32,10:44,12:56,20:76,100:104})[sides])
     }
     h.finish()
     assert.ok(count.disabled.get())
@@ -544,7 +544,7 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
   for(const count of [1,4,5,6,10,5]) {
     shape.click()
     h.key(22)
-    for(let i=0;i<46;i++) h.step(30)
+    for(let i=0;i<55;i++) h.step(20)
     assert.ok(h.running())
     const frame=hud.bind.get()
     assert.equal(frame,phone.bind.get())
@@ -572,17 +572,17 @@ test('full glyph preference applies mid-roll, during braking and after restart',
   const {h,toggle,phone}=await setup()
   assert.match(toggle.label.get(),/减速/)
   h.key(22)
-  h.step(30)
+  h.step(20)
   const compactCount=totalStrokes(phone)
   toggle.click()
-  h.step(30)
+  h.step(20)
   const fullCount=totalStrokes(phone)
   assert.ok(fullCount>compactCount)
   assert.ok(phone.bind.get().dice[0].every(f=>f.label.length>0))
   toggle.click()
-  h.step(30)
+  h.step(20)
   assert.ok(totalStrokes(phone)<fullCount)
-  for(let i=0;i<11;i++) h.step(30)
+  for(let i=0;i<14;i++) h.step(20)
   assert.ok(phone.bind.get().dice[0].every(f=>f.label.length>0))
   assert.ok(totalStrokes(phone)>compactCount)
   h.finish()
@@ -591,7 +591,7 @@ test('full glyph preference applies mid-roll, during braking and after restart',
   const next=await setup()
   assert.match(next.toggle.label.get(),/全程/)
   next.h.key(22)
-  next.h.step(30)
+  next.h.step(20)
   assert.ok(next.hud.bind.get().dice[0].every(f=>f.label.length>0))
   assert.ok(totalStrokes(next.hud)>compactCount)
   next.h.finish()
@@ -607,7 +607,7 @@ test('small host timing jitter does not cost an entire HUD tick',async()=>{
     const ticks=[]
     let previous=hud.bind.get()
     for(let i=0;i<24;i++) {
-      h.step([30,30,29,31][i%4])
+      h.step([20,20,19,21][i%4])
       const frame=hud.bind.get()
       if(frame!==previous) {
         ticks.push(i)
@@ -629,8 +629,8 @@ test('locked phone skips phone renders and avoids wasted snapshots between HUD t
   const beforePhone=phone.bind.get()
   h.key(22)
   let hudUpdates=0, prevHud=hud.bind.get()
-  for(let i=0;i<20;i++) {
-    h.step(30)
+  for(let i=0;i<24;i++) {
+    h.step(20)
     assert.equal(phone.bind.get(),beforePhone)
     const cur=hud.bind.get()
     if(cur!==prevHud) {
@@ -641,7 +641,7 @@ test('locked phone skips phone renders and avoids wasted snapshots between HUD t
       prevHud=cur
     }
   }
-  assert.ok(hudUpdates>=8)
+  assert.ok(hudUpdates>=12)
   h.finish()
   assert.equal(phone.bind.get(),beforePhone)
   // Unlocking phone immediately syncs the settled resting pose.
@@ -650,7 +650,7 @@ test('locked phone skips phone renders and avoids wasted snapshots between HUD t
   assert.deepEqual(phone.bind.get().dice,hud.bind.get().dice)
 })
 
-test('IMU events drive animation smoothly even when lock-screen timers are throttled',async()=>{
+test('IMU events drive animation smoothly at 25 FPS even when lock-screen timers are throttled',async()=>{
   const h=await host()
   const hud=h.nodes.glasses.find(n=>n.bind)
   h.phoneVisibility(false)
@@ -667,7 +667,8 @@ test('IMU events drive animation smoothly even when lock-screen timers are throt
       prev=cur
     }
   }
-  assert.ok(updates>=8)
+  // 600ms / 40ms = 15 HUD frames (no 80ms aliasing!).
+  assert.equal(updates,15)
   h.finish()
 })
 
@@ -675,11 +676,11 @@ test('delayed HUD draw callback catches up immediately without waiting for next 
   const h=await host()
   const hud=h.nodes.glasses.find(n=>n.bind)
   h.key(22)
-  h.step(30)
+  h.step(20)
   const first=hud.bind.get()
-  // Advance past nextDue (60ms) without acknowledging the first draw yet.
-  h.step(30)
-  h.step(30)
+  // Advance past nextDue (40ms) without acknowledging the first draw yet.
+  h.step(20)
+  h.step(20)
   assert.equal(hud.bind.get(),first)
   // Once HUD draw finally completes, microtask immediately pushes the next frame.
   renderHud(hud,first)
