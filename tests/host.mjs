@@ -492,10 +492,13 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
       assert.equal(circles,0)
       const faces=hud.bind.get().dice[0]
       assert.ok(faces[0].label.length>0)
-      assert.equal(faces.filter(f=>f.label.length).length,1) // clean front-face numeral only
       if(sides==='6n') {
         assert.equal(faces.length,1)
         assert.equal(faces[0].edges.length,16) // 4 square edges
+      }
+      if(sides===4 || sides===8) assert.equal(faces.filter(f=>f.label.length).length,sides===8?4:1)
+      if(typeof sides==='number' && sides>=10) {
+        assert.equal(faces.filter(f=>f.label.length).length,sides===20?10:sides===12?6:5)
       }
       assert.equal(lines,faces.reduce((n,f)=>n+(f.edges.length+f.label.length)/4,0))
     }
@@ -597,9 +600,9 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
     assert.equal(frame,phone.bind.get())
     for(const faces of frame.dice) {
       assert.equal(faces.length,count)
-      // Face 1 uses full glyph (3 strokes = 12 numbers), and side rim faces stay cleanly uncluttered.
+      // Face 1 uses full glyph (3 strokes = 12 numbers), and by default all visible faces have labels.
       assert.equal(faces[0].label.length,faces[0].sides===10 && faces===frame.dice[0] && frame.dice.length===2?44:12)
-      for(let fi=1;fi<faces.length;fi++) assert.equal(faces[fi].label.length,0)
+      for(const f of faces) assert.ok(f.label.length>=8)
     }
     h.finish()
   }
@@ -788,6 +791,22 @@ test('head motion triggers immediately after startup without requiring an initia
   for(let i=1;i<=12;i++) h.gyro(1,i,1)
   assert.ok(h.running())
   h.finish()
+})
+
+test('frontOnly setting defaults to all visible faces and toggles to front-only mode',async()=>{
+  const store=new Map()
+  const h=await host(false,'device',store,()=>20)
+  const {tiles}=phonePicker(h)
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  const toggle=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('多面数字'))
+  assert.match(toggle.label.get(),/全部显示/)
+  tiles[6].click() // D20
+  assert.equal(hud.bind.get().dice[0].filter(f=>f.label.length>0).length,10)
+  toggle.click()
+  assert.match(toggle.label.get(),/仅正面/)
+  assert.equal(hud.bind.get().dice[0].filter(f=>f.label.length>0).length,1)
+  toggle.click()
+  assert.equal(hud.bind.get().dice[0].filter(f=>f.label.length>0).length,10)
 })
 
 test('a touch begun during rolling cannot trigger another roll on release',async()=>{

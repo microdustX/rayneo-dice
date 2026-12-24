@@ -39,7 +39,19 @@ function setMoreDice(value:boolean) {
   else syncPicker()
   onLayoutUpdate?.()
 }
-const snapshot=(pos=menuPos)=>new Frame(tray.dice,selection,pos,++serial,alwaysFull,minMenuIndex())
+const frontOnlyKey='front_only_labels'
+let frontOnly=false, frontOnlyChanged=false
+const frontOnlyLabel=state('多面数字  ·  全部显示')
+function setFrontOnly(value:boolean) {
+  frontOnly=value
+  frontOnlyLabel.set(value?'多面数字  ·  仅正面（更流畅）':'多面数字  ·  全部显示')
+  if(!tray.rolling && !selection) {
+    const pose=snapshot()
+    frame.set(pose)
+    phoneFrame.set(pose)
+  }
+}
+const snapshot=(pos=menuPos)=>new Frame(tray.dice,selection,pos,++serial,alwaysFull,minMenuIndex(),frontOnly)
 const rollLabel=state('投骰子')
 let hudVisible=false, phoneVisible=true
 let finalFrame:{serial:number,finish:()=>void}|undefined
@@ -651,6 +663,12 @@ class Phone extends UIScene {
         void storage.set(glyphKey,alwaysFull).catch(()=>status.set('字形设置仅本次生效'))
       }),
       Space(10),
+      Button({label:frontOnlyLabel}).style(settingBtn).onClick(()=>{
+        frontOnlyChanged=true
+        setFrontOnly(!frontOnly)
+        void storage.set(frontOnlyKey,frontOnly).catch(()=>status.set('数字显示设置仅本次生效'))
+      }),
+      Space(10),
       Button({label:moreDiceLabel,disabled:busy}).style(settingBtn).onClick(()=>{
         moreDiceChanged=true
         setMoreDice(!moreDice)
@@ -755,6 +773,9 @@ export async function main() {
   }).catch(()=>{})
   void storage.get<boolean>(moreDiceKey).then(saved=>{
     if(!moreDiceChanged) setMoreDice(saved===true)
+  }).catch(()=>{})
+  void storage.get<boolean>(frontOnlyKey).then(saved=>{
+    if(!frontOnlyChanged) setFrontOnly(saved===true)
   }).catch(()=>{})
   await Promise.all([appContext.runScene(Phone,{on:'phone'}),connect()])
 }

@@ -57,7 +57,7 @@ function polygonEdges(x:number,y:number,r:number,u:number[],v:number[],seen:numb
 }
 
 // Compute the projection once in the Host and reuse it for both render targets.
-export function project(f:Pose,alwaysFull=false) {
+export function project(f:Pose,alwaysFull=false,frontOnly=false) {
   const full=alwaysFull || !f.rolling || f.braking===true
   const faces=[]
   const sides=f.sides??6, radius=f.radius??62.4
@@ -80,11 +80,11 @@ export function project(f:Pose,alwaysFull=false) {
       const text=f.place==='tens'?digit+'0':String(value)
       const baseSize=polygon?2*polygon.inset*radius:extent
       const size=sides===20?baseSize*0.82:baseSize
-      // Render numeral only on the dominant front face: keeps 3D facets crisp,
-      // eliminates overlapping rim clutter on D20/D12/D10, and cuts BLE/draw load by ~70%.
-      const label:readonly number[]=lead?numeral(text,x,y,size,nx,ny,nz,full):[]
+      const showLabel=lead || (!frontOnly && (full || nz>=0.22))
+      const label:readonly number[]=showLabel?numeral(text,x,y,size,nx,ny,nz,full):[]
       const tier:number=lead?2:nz>=0.42?1:0
-      const lw=r1(sides>=10?(text.length>1?2.2:3):Math.max(2,4*nz))
+      const lw=r1(sides>=10?(lead?(text.length>1?2.2:3):Math.max(1,Math.min(1.5,3*nz))):
+        lead?Math.max(2,4*nz):Math.max(1.2,2.6*nz))
       faces.push({sides,edges,label,lw,tier})
       continue
     }
@@ -104,9 +104,9 @@ export function project(f:Pose,alwaysFull=false) {
 export class Frame {
   readonly dice:readonly (readonly ReturnType<typeof project>[number][])[]
   readonly menuPos:number
-  constructor(dice:readonly Pose[],readonly selection=0,menuPos=0,readonly serial=0,alwaysFull=false,readonly menuMin=2) {
+  constructor(dice:readonly Pose[],readonly selection=0,menuPos=0,readonly serial=0,alwaysFull=false,readonly menuMin=2,frontOnly=false) {
     this.menuPos=r3(menuPos)
-    this.dice=selection?[]:dice.map(d=>project(d,alwaysFull))
+    this.dice=selection?[]:dice.map(d=>project(d,alwaysFull,frontOnly))
   }
 }
 
@@ -149,7 +149,7 @@ export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
         for(let i=0;i<f.edges.length;i+=4)
           canvas.drawLine(stroke,f.edges[i],f.edges[i+1],f.edges[i+2],f.edges[i+3])
         if(!f.label.length) continue
-        const ink={color:bright,strokeCap:'round' as const,strokeWidth:f.lw}
+        const ink={color:f===lead?bright:glasses?0x5db87a:0x8e7e60,strokeCap:'round' as const,strokeWidth:f.lw}
         for(let i=0;i<f.label.length;i+=4)
           canvas.drawLine(ink,f.label[i],f.label[i+1],f.label[i+2],f.label[i+3])
       }
