@@ -5,24 +5,33 @@ type Pose = {readonly sides?:Sides, readonly place?:'tens'|'ones', readonly brak
 
 
 type Point = {x:number,y:number}
-type Edge = {a:Point,b:Point}
-function same(a:Point,b:Point) {
-  return Math.abs(a.x-b.x)<0.001 && Math.abs(a.y-b.y)<0.001
+const r1=(n:number)=>Math.round(n*10)/10
+const r3=(n:number)=>Math.round(n*1000)/1000
+function samePt(ax:number,ay:number,bx:number,by:number) {
+  return Math.abs(ax-bx)<0.05 && Math.abs(ay-by)<0.05
 }
 
-// Project polygon corners on the host. Visit the front face first so
-// shared edges keep its brighter stroke and only cross the link once.
-function polygonEdges(x:number,y:number,r:number,u:number[],v:number[],seen:Edge[],corners?:{a:number,b:number}[]):readonly Edge[] {
-  const point=(a:number,b:number)=>({x:x+r*(a*u[0]+b*v[0]),y:y+r*(a*u[1]+b*v[1])})
+// Project polygon corners on the host into flat [x1,y1,x2,y2,...] segments.
+// Visit the front face first so shared edges keep its brighter stroke and
+// only cross the phone-glasses link once.
+function polygonEdges(x:number,y:number,r:number,u:number[],v:number[],seen:number[],corners?:{a:number,b:number}[]):readonly number[] {
+  const point=(a:number,b:number)=>({x:r1(x+r*(a*u[0]+b*v[0])),y:r1(y+r*(a*u[1]+b*v[1]))})
   const h=Math.sqrt(3)/2
   const vertices=corners?corners.map(p=>point(p.a,p.b)):[point(0,-1),point(h,0.5),point(-h,0.5)]
-  const edges:Edge[]=[]
+  const edges:number[]=[]
   for(let i=0;i<vertices.length;i++) {
     const a=vertices[i],b=vertices[(i+1)%vertices.length]
-    if(seen.some(e=>(same(a,e.a)&&same(b,e.b)) || (same(a,e.b)&&same(b,e.a)))) continue
-    const edge={a,b}
-    seen.push(edge)
-    edges.push(edge)
+    let dup=false
+    for(let j=0;j<seen.length;j+=4) {
+      if((samePt(a.x,a.y,seen[j],seen[j+1]) && samePt(b.x,b.y,seen[j+2],seen[j+3])) ||
+         (samePt(a.x,a.y,seen[j+2],seen[j+3]) && samePt(b.x,b.y,seen[j],seen[j+1]))) {
+        dup=true
+        break
+      }
+    }
+    if(dup) continue
+    seen.push(a.x,a.y,b.x,b.y)
+    edges.push(a.x,a.y,b.x,b.y)
   }
   return edges
 }
@@ -33,9 +42,9 @@ export function project(f:Pose,alwaysFull=false) {
   const faces=[]
   const sides=f.sides??6, radius=f.radius??62.4
   const depth=sides===4?radius/3:radius/Math.sqrt(3)
-  const extent=sides===6?36*radius/62.4:Math.sqrt(radius*radius-depth*depth)
+  const extent=r1(sides===6?36*radius/62.4:Math.sqrt(radius*radius-depth*depth))
   const visible=visibleFaces(f.orientation,sides)
-  const seen:Edge[]=[]
+  const seen:number[]=[]
   if(sides!==6) visible.sort((a,b)=>b.normal[2]-a.normal[2])
   for(const {index,normal:[nx,ny,nz],u,v} of visible) {
     if(nz<0.018) continue
@@ -43,23 +52,27 @@ export function project(f:Pose,alwaysFull=false) {
     const distance=polygon?polygon.depth*radius:depth
     const x=f.x+distance*nx, y=f.y+distance*ny
     if(sides!==6) {
+      const lead:boolean=faces.length===0
       const edges=polygonEdges(x,y,polygon?radius:extent,u,v,seen,polygon?.corners)
       const digit=(index+1)%10
       const value=f.place==='tens'?digit*10:f.place==='ones'?digit:index+1
       const text=f.place==='tens'?digit+'0':String(value)
       const size=polygon?2*polygon.inset*radius:extent
-      const label=numeral(text,x,y,size,nx,ny,nz,full)
-      faces.push({index,value,text,sides,extent,x,y,nz,edges,label})
+      // Skip unreadable squished numerals on extreme oblique side faces during fast motion.
+      const label:readonly number[]=(!full && !lead && nz<0.22)?[]:numeral(text,x,y,size,nx,ny,nz,full)
+      const lw=r1(sides>=10?(lead?(text.length>1?2.2:3):Math.max(1,Math.min(1.5,3*nz))):
+        lead?Math.max(2,4*nz):Math.max(1.2,2.6*nz))
+      faces.push({sides,edges,label,lw})
       continue
     }
     const sign=u[0]*v[1]-u[1]*v[0]<0?-1:1
-    const axis=Math.atan2(ny,nx)
-    const rotation=Math.atan2(u[1]-sign*v[0],u[0]+sign*v[1])
+    const axis=r3(Math.atan2(ny,nx))
+    const rotation=r3(Math.atan2(u[1]-sign*v[0],u[0]+sign*v[1]))
     const light=Math.min(1,0.39+0.61*nz-0.16*nx-0.23*ny)
     const shade=(c:number)=>Math.round(c*light)
     const color=(rgb:number)=>(shade(rgb>>16)<<16)|(shade((rgb>>8)&255)<<8)|shade(rgb&255)
-    faces.push({index,sides,extent,x,y,sign,axis,nz,rotation,
-      round:5+7*nz**6,hud:color(0x83ff99),phone:color(0xabf9cd)})
+    faces.push({index,sides,extent,x:r1(x),y:r1(y),sign,axis,nz:r3(nz),rotation,
+      round:r1(5+7*nz**6),hud:color(0x83ff99),phone:color(0xabf9cd)})
   }
   return faces
 }
@@ -102,14 +115,17 @@ export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
     if(!lead) continue
     if(lead.sides!==6) {
       const bright=glasses?0x98ffae:0xabf9cd
+      const leadStroke={color:bright,strokeWidth:3}
+      const sideStroke={color:0x53b575,strokeWidth:2}
       for(const f of faces) {
         if(f.sides===6) continue
-        const stroke={color:f===lead?bright:0x53b575,strokeWidth:f===lead?3:2}
-        for(const {a,b} of f.edges) canvas.drawLine(stroke,a.x,a.y,b.x,b.y)
-        const ink={color:f===lead?bright:0x63be80,strokeCap:'round' as const,
-          strokeWidth:f.sides>=10?(f===lead?(f.text.length>1?2.2:3):Math.max(1,Math.min(1.5,3*f.nz))):
-            f===lead?Math.max(2,4*f.nz):Math.max(1.2,2.6*f.nz)}
-        for(const {a,b} of f.label) canvas.drawLine(ink,a.x,a.y,b.x,b.y)
+        const stroke=f===lead?leadStroke:sideStroke
+        for(let i=0;i<f.edges.length;i+=4)
+          canvas.drawLine(stroke,f.edges[i],f.edges[i+1],f.edges[i+2],f.edges[i+3])
+        if(!f.label.length) continue
+        const ink={color:f===lead?bright:0x63be80,strokeCap:'round' as const,strokeWidth:f.lw}
+        for(let i=0;i<f.label.length;i+=4)
+          canvas.drawLine(ink,f.label[i],f.label[i+1],f.label[i+2],f.label[i+3])
       }
       continue
     }
@@ -191,16 +207,16 @@ function templates(font:number[][][]) {
 }
 const fastLabels=templates(compact), fullLabels=templates(glyphs)
 
-function numeral(text:string,x:number,y:number,r:number,nx:number,ny:number,nz:number,full:boolean):readonly Edge[] {
-  const strokes:Edge[]=[]
+function numeral(text:string,x:number,y:number,r:number,nx:number,ny:number,nz:number,full:boolean):readonly number[] {
+  const strokes:number[]=[]
   const paths=(full?fullLabels:fastLabels)[text]
   const xx=r*(1-nx*nx/(1+nz)), xy=-r*nx*ny/(1+nz), yy=r*(1-ny*ny/(1+nz))
   for(const path of paths) {
-    let prev:Point|undefined
+    let px=0, py=0, hasPrev=false
     for(const p of path) {
-      const pt={x:x+xx*p.x+xy*p.y,y:y+xy*p.x+yy*p.y}
-      if(prev) strokes.push({a:prev,b:pt})
-      prev=pt
+      const qx=r1(x+xx*p.x+xy*p.y), qy=r1(y+xy*p.x+yy*p.y)
+      if(hasPrev) strokes.push(px,py,qx,qy)
+      px=qx; py=qy; hasPrev=true
     }
   }
   return strokes

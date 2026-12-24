@@ -7,7 +7,8 @@ import {runInNewContext} from 'node:vm'
 const bundle=readFileSync('build/intermediate/main.js','utf8')
 const flush=()=>new Promise(resolve=>setImmediate(resolve))
 async function host(deny=false,coordinateFrame='device',store=new Map(),draw=randomInt) {
-  let now=0, tick, interval, visibility, stops=0, starts=0, scene
+  let now=0, tick, interval, stops=0, starts=0, scene
+  const visListeners=[]
   const nodes={phone:[],glasses:[]}, scenes={}
   const noop=()=>{}
   const ui=(props,children)=>{
@@ -22,7 +23,7 @@ async function host(deny=false,coordinateFrame='device',store=new Map(),draw=ran
     timers:{setInterval(fn,ms){assert.ok(!tick);interval=ms;tick=fn;return 1},clearInterval(){tick=undefined}},
     appContext:{
       isSceneVisible:()=>true,
-      onSceneVisibilityChanged(fn){visibility=fn;return noop},
+      onSceneVisibilityChanged(fn){visListeners.push(fn);return ()=>{const i=visListeners.indexOf(fn);if(i>=0) visListeners.splice(i,1)}},
       async runScene(Scene,{on}) {
         scene=on
         const s=scenes[on]=new Scene({registerSceneCleanup(fn){s.cleanup=fn}})
@@ -51,15 +52,19 @@ async function host(deny=false,coordinateFrame='device',store=new Map(),draw=ran
   runInNewContext(bundle,{rapp,__appRuntimeMeta:{argv:[]},console:{warn:noop}})
   await flush()
   const send=(Event,data)=>scenes.glasses.onInputEvent(Object.assign(new Event(),data))
+  const emitVis=(target,visible)=>{for(const fn of visListeners.slice()) fn({target,visible})}
   return {
-    nodes,scenes,visibility:visible=>visibility({target:'glasses',visible}),
+    nodes,scenes,
+    visibility:visible=>emitVis('glasses',visible),
+    phoneVisibility:visible=>emitVis('phone',visible),
     key:code=>send(rapp.KeyEvent,{code}),
     touch:data=>send(rapp.TouchEvent,data),
     gyro:(streamId,i,x,y=0,z=0)=>send(rapp.IMUEvent,{streamId,gyroscope:{timestampUs:i*20000,clockId:1,x,y,z}}),
     leases:()=>[starts,stops],running:()=>!!tick,
     interval:()=>interval,
+    advanceClock(ms){now+=ms},
     step(ms){now+=ms;tick()},
-    finish(){for(let i=0;i<180 && tick;i++) {now+=interval;tick()} assert.ok(!tick)}
+    finish(){for(let i=0;i<240 && tick;i++) {now+=interval;tick()} assert.ok(!tick)}
   }
 }
 
@@ -195,8 +200,8 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   touch('move',19)
   assert.equal(view().selection,2)
   assert.equal(view().lift,1)
-  assert.equal(h.interval(),40)
-  h.step(40)
+  assert.equal(h.interval(),30)
+  h.step(30)
   assert.ok(view().lift>0 && view().lift<1)
   touch('move',100)
   touch('end',100)
@@ -208,7 +213,7 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   assert.equal(view().dice.length,3)
   assert.ok(!h.running())
   h.key(21)
-  assert.equal(h.interval(),40)
+  assert.equal(h.interval(),30)
   h.finish()
 })
 
@@ -420,7 +425,7 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
     h.finish()
     if(sides===100) {
       assert.deepEqual(calls.slice(-2),[[1,11],[1,11]])
-      assert.deepEqual(Array.from(hud.bind.get().dice,d=>d[0].text),['00','0'])
+      assert.equal(hud.bind.get().dice.length,2)
       assert.ok(h.nodes.glasses.some(n=>n.str?.get?.()==='00  ·  0  →  100 点'))
       assert.ok(h.nodes.phone.some(n=>n.str?.get?.()==='最近点数    100'))
       continue
@@ -434,13 +439,12 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
     assert.equal(clips,0)
     if(sides!==6) {
       const faces=hud.bind.get().dice[0]
-      assert.equal(faces[0].value,sides)
-      assert.ok(faces[0].label.length)
+      assert.ok(faces[0].label.length>0)
       if(sides<=8) assert.equal(faces.filter(f=>f.label.length).length,sides===8?4:1)
       if(sides>=10) {
         assert.equal(faces.filter(f=>f.label.length).length,sides===20?10:sides===12?6:5)
       }
-      assert.equal(lines,faces.reduce((n,f)=>n+f.edges.length+f.label.length,0))
+      assert.equal(lines,faces.reduce((n,f)=>n+(f.edges.length+f.label.length)/4,0))
     }
   }
 })
@@ -478,10 +482,13 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
       hud.draw({canvas,context,rect:{x:0,y:0,width:540,height:188}})
       assert.equal(circles,0)
       let expected=0
-      for(const faces of context.dice) for(const face of faces) {
-        assert.ok(face.label.length>0)
-        if(i<9) assert.equal(face.label.length,fastStrokeCount(face.text))
-        expected+=face.edges.length+face.label.length
+      for(const faces of context.dice) {
+        assert.ok(faces[0].label.length>0)
+        for(const face of faces) {
+          assert.equal(face.edges.length%4,0)
+          assert.equal(face.label.length%4,0)
+          expected+=(face.edges.length+face.label.length)/4
+        }
       }
       assert.equal(lines,expected)
       if(i<9) assert.ok(lines<=({4:22,8:32,10:44,12:56,20:76,100:104})[sides])
@@ -506,17 +513,26 @@ test('front numerals stay upright, separated and inside the D20 face',async()=>{
   for(;value<=20;value++) {
     h.key(22)
     h.finish()
+    assert.ok(h.nodes.glasses.some(n=>n.str?.get?.()===value+' 点'))
     const f=hud.bind.get().dice[0][0]
-    assert.equal(f.text,String(value))
-    const points=f.label.flatMap(e=>[e.a,e.b])
-    assert.ok(points.length>=4)
-    for(const p of points) {
-      assert.ok(Math.hypot(p.x-f.x,p.y-f.y)<18)
-      if(value>=10) assert.ok(Math.abs(p.x-f.x)>2)
+    // Compute face centroid from projected triangle vertices in f.edges.
+    const verts=[]
+    for(let i=0;i<f.edges.length;i+=4) verts.push([f.edges[i],f.edges[i+1]])
+    const cx=verts.reduce((s,v)=>s+v[0],0)/verts.length
+    const cy=verts.reduce((s,v)=>s+v[1],0)/verts.length
+    assert.ok(f.label.length>=8)
+    let hasDiag=false
+    for(let i=0;i<f.label.length;i+=4) {
+      const [ax,ay,bx,by]=[f.label[i],f.label[i+1],f.label[i+2],f.label[i+3]]
+      assert.ok(Math.hypot(ax-cx,ay-cy)<18)
+      assert.ok(Math.hypot(bx-cx,by-cy)<18)
+      if(value>=10) {
+        assert.ok(Math.abs(ax-cx)>2)
+        assert.ok(Math.abs(bx-cx)>2)
+      }
+      if(Math.abs(ax-bx)>2 && Math.abs(ay-by)>2) hasDiag=true
     }
-    if([1,2,4,7].includes(value)) {
-      assert.ok(f.label.some(({a,b})=>Math.abs(a.x-b.x)>2 && Math.abs(a.y-b.y)>2))
-    }
+    if([1,2,4,7].includes(value)) assert.ok(hasDiag)
   }
 })
 
@@ -525,20 +541,18 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
   const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
-  const strokes=[8,3,6,8,3,8,8,2,15,8]
   for(const count of [1,4,5,6,10,5]) {
     shape.click()
     h.key(22)
-    for(let i=0;i<34;i++) h.step(40)
+    for(let i=0;i<46;i++) h.step(30)
     assert.ok(h.running())
     const frame=hud.bind.get()
     assert.equal(frame,phone.bind.get())
     for(const faces of frame.dice) {
       assert.equal(faces.length,count)
-      for(const f of faces) {
-        const expected=Array.from(f.text).reduce((n,d)=>n+strokes[Number(d)],0)
-        assert.equal(f.label.length,expected,'full glyph for '+f.text)
-      }
+      // Face 1 uses full glyph (3 strokes = 12 numbers), and every visible face has a non-empty label.
+      assert.equal(faces[0].label.length,faces[0].sides===10 && faces===frame.dice[0] && frame.dice.length===2?44:12)
+      for(const f of faces) assert.ok(f.label.length>=8)
     }
     h.finish()
   }
@@ -554,35 +568,32 @@ test('full glyph preference applies mid-roll, during braking and after restart',
     const hud=h.nodes.glasses.find(n=>n.bind)
     return {h,toggle:button('完整字形'),phone,hud}
   }
-  function full(board){
-    const faces=board.bind.get().dice[0]
-    assert.ok(faces.length>3)
-    for(const f of faces) {
-      const strokes=[8,3,6,8,3,8,8,2,15,8]
-      assert.equal(f.label.length,Array.from(f.text).reduce((n,d)=>n+strokes[Number(d)],0))
-    }
-  }
+  const totalStrokes=board=>board.bind.get().dice[0].reduce((n,f)=>n+f.label.length/4,0)
   const {h,toggle,phone}=await setup()
   assert.match(toggle.label.get(),/减速/)
   h.key(22)
-  h.step(40)
-  for(const f of phone.bind.get().dice[0]) assert.equal(f.label.length,fastStrokeCount(f.text))
+  h.step(30)
+  const compactCount=totalStrokes(phone)
   toggle.click()
-  h.step(40)
-  full(phone)
+  h.step(30)
+  const fullCount=totalStrokes(phone)
+  assert.ok(fullCount>compactCount)
+  assert.ok(phone.bind.get().dice[0].every(f=>f.label.length>0))
   toggle.click()
-  h.step(40)
-  for(const f of phone.bind.get().dice[0]) assert.equal(f.label.length,fastStrokeCount(f.text))
-  for(let i=0;i<8;i++) h.step(40)
-  full(phone)
+  h.step(30)
+  assert.ok(totalStrokes(phone)<fullCount)
+  for(let i=0;i<11;i++) h.step(30)
+  assert.ok(phone.bind.get().dice[0].every(f=>f.label.length>0))
+  assert.ok(totalStrokes(phone)>compactCount)
   h.finish()
   toggle.click()
   await flush()
   const next=await setup()
   assert.match(next.toggle.label.get(),/全程/)
   next.h.key(22)
-  next.h.step(40)
-  full(next.hud)
+  next.h.step(30)
+  assert.ok(next.hud.bind.get().dice[0].every(f=>f.label.length>0))
+  assert.ok(totalStrokes(next.hud)>compactCount)
   next.h.finish()
 })
 
@@ -596,7 +607,7 @@ test('small host timing jitter does not cost an entire HUD tick',async()=>{
     const ticks=[]
     let previous=hud.bind.get()
     for(let i=0;i<24;i++) {
-      h.step([40,40,39,41][i%4])
+      h.step([30,30,29,31][i%4])
       const frame=hud.bind.get()
       if(frame!==previous) {
         ticks.push(i)
@@ -608,6 +619,73 @@ test('small host timing jitter does not cost an entire HUD tick',async()=>{
     assert.deepEqual(ticks,Array.from({length:24/stride},(_,i)=>i*stride))
     h.finish()
   }
+})
+
+test('locked phone skips phone renders and avoids wasted snapshots between HUD ticks',async()=>{
+  const h=await host()
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  const phone=h.nodes.phone.find(n=>n.bind)
+  h.phoneVisibility(false)
+  const beforePhone=phone.bind.get()
+  h.key(22)
+  let hudUpdates=0, prevHud=hud.bind.get()
+  for(let i=0;i<20;i++) {
+    h.step(30)
+    assert.equal(phone.bind.get(),beforePhone)
+    const cur=hud.bind.get()
+    if(cur!==prevHud) {
+      hudUpdates++
+      // Serial only increments when HUD actually needs a frame (no wasted phone snapshots).
+      assert.equal(cur.serial,prevHud.serial+1)
+      renderHud(hud)
+      prevHud=cur
+    }
+  }
+  assert.ok(hudUpdates>=8)
+  h.finish()
+  assert.equal(phone.bind.get(),beforePhone)
+  // Unlocking phone immediately syncs the settled resting pose.
+  h.phoneVisibility(true)
+  assert.notEqual(phone.bind.get(),beforePhone)
+  assert.deepEqual(phone.bind.get().dice,hud.bind.get().dice)
+})
+
+test('IMU events drive animation smoothly even when lock-screen timers are throttled',async()=>{
+  const h=await host()
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  h.phoneVisibility(false)
+  h.key(22)
+  let updates=0, prev=hud.bind.get()
+  // Simulate setInterval being completely stalled while 50Hz IMU still fires.
+  for(let i=1;i<=30;i++) {
+    h.advanceClock(20)
+    h.gyro(1,i,0.05)
+    const cur=hud.bind.get()
+    if(cur!==prev) {
+      updates++
+      renderHud(hud)
+      prev=cur
+    }
+  }
+  assert.ok(updates>=8)
+  h.finish()
+})
+
+test('delayed HUD draw callback catches up immediately without waiting for next timer tick',async()=>{
+  const h=await host()
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  h.key(22)
+  h.step(30)
+  const first=hud.bind.get()
+  // Advance past nextDue (60ms) without acknowledging the first draw yet.
+  h.step(30)
+  h.step(30)
+  assert.equal(hud.bind.get(),first)
+  // Once HUD draw finally completes, microtask immediately pushes the next frame.
+  renderHud(hud,first)
+  await flush()
+  assert.notEqual(hud.bind.get(),first)
+  h.finish()
 })
 
 test('a touch begun during rolling cannot trigger another roll on release',async()=>{

@@ -14,7 +14,7 @@ function createTray(size:number,sides:Mode=6) {
 let tray=createTray(1)
 const gesture=new Gesture()
 let selection=0 // 0 for play, 1–3 for the highlighted dice count
-const frameMs=40
+const frameMs=30
 let serial=0, drawn=0
 const glyphKey='always_full_glyphs'
 let alwaysFull=false, glyphChanged=false
@@ -25,8 +25,9 @@ function setGlyphMode(value:boolean) {
 }
 const snapshot=(lift=0)=>new Frame(tray.dice,selection,lift,++serial,alwaysFull)
 const rollLabel=state('投骰子')
-let hudVisible=false
+let hudVisible=false, phoneVisible=true
 let finalFrame:{serial:number,finish:()=>void}|undefined
+let driveFrame:((fromTimer:boolean,catchUp?:boolean)=>void)|undefined
 let menuTimer:ReturnType<typeof setInterval>|undefined
 function stopMenuFeedback() {
   if(menuTimer!==undefined) clearInterval(menuTimer)
@@ -157,7 +158,7 @@ function animate() {
   result.set('滚动中…')
   lastDirection.set(describeLaunch())
   active?.clearTouch()
-  const spacing=tray.dice.length===1?80:120
+  const spacing=tray.dice.length===1?60:90
   let last=performance.now(), lastSent=-Infinity, nextDue=-Infinity, pending=0
   let settledAt=0
   function finish() {
@@ -170,12 +171,13 @@ function animate() {
     history.set((tray.faces.length===1?'最近点数    ':'最近总点    ')+recent.join('  '))
     clearInterval(timer)
     timer=undefined
+    driveFrame=undefined
     finalFrame=undefined
     gesture.reset()
     setBusy(false)
     rollLabel.set('投骰子')
   }
-  timer=setInterval(()=>{
+  function step(fromTimer:boolean,catchUp=false) {
     const now=performance.now()
     if(finalFrame) {
       if(tray.ready) {
@@ -187,27 +189,43 @@ function animate() {
       last=now-frameMs
       lastSent=nextDue=-Infinity
     }
-    // A late host callback must not skip the entire readable landing.
-    tray.advance(Math.max(0,Math.min(0.064,(now-last)/1000)),true)
-    last=now
-    const pose=snapshot()
-    if(tray.ready) {
-      settledAt=now
-      finalFrame={serial:pose.serial,finish}
+    // When triggered by IMU (e.g. phone locked & setInterval throttled) or HUD
+    // draw catch-up, skip redundant sub-frame calls.
+    if(!fromTimer) {
+      if(catchUp) {
+        if(!hudVisible || now+3<nextDue || drawn<pending) return
+      } else if(now-last<frameMs-4) return
     }
-    phoneFrame.set(pose)
+    // Keep a strict cap during braking/landing so a late callback never skips
+    // the readable settle, while allowing larger catch-up steps during fast
+    // tumbling when the phone OS throttles timers in lock-screen mode.
+    const maxDt=tray.dice.some(d=>d.braking)?0.064:0.16
+    tray.advance(Math.max(0,Math.min(maxDt,(now-last)/1000)),true)
+    last=now
     // Drop stale intermediate poses under load. Never queue or skip the result.
-    // A slightly early tick should not cost another 40 ms. Anchor early
-    // sends to the deadline, and restart the cadence after a late callback.
-    if(tray.ready || (hudVisible && now+3>=nextDue &&
-        (drawn>=pending || now-lastSent>=320))) {
-      pending=pose.serial
-      lastSent=now
-      nextDue=Math.max(now,nextDue)+spacing
-      frame.set(pose)
+    // A slightly early tick should not cost another frame. Anchor early sends
+    // to the deadline, and restart the cadence after a late callback.
+    const sendHud=tray.ready || (hudVisible && now+3>=nextDue &&
+      (drawn>=pending || now-lastSent>=320))
+    const sendPhone=phoneVisible
+    if(sendPhone || sendHud || tray.ready) {
+      const pose=snapshot()
+      if(tray.ready) {
+        settledAt=now
+        finalFrame={serial:pose.serial,finish}
+      }
+      if(sendPhone) phoneFrame.set(pose)
+      if(sendHud) {
+        pending=pose.serial
+        lastSent=now
+        nextDue=Math.max(now,nextDue)+spacing
+        frame.set(pose)
+      }
     }
     if(tray.ready && !hudVisible) finish()
-  },frameMs)
+  }
+  driveFrame=step
+  timer=setInterval(()=>step(true),frameMs)
 }
 function roll() {
   if(calibration || tray.rolling) return
@@ -232,6 +250,10 @@ function board(glasses:boolean,width:number|State<number>,height:number|State<nu
       if(final && final.serial===context.serial) {
         void Promise.resolve().then(()=>{
           if(finalFrame===final && tray.ready) final.finish()
+        })
+      } else if(driveFrame && hudVisible && !tray.ready) {
+        void Promise.resolve().then(()=>{
+          driveFrame?.(false,true)
         })
       }
     }
@@ -387,7 +409,8 @@ class Glasses extends UIScene {
         x:directed && reverseY?-raw.x:raw.x,
         y:directed && reverseX?-raw.y:raw.y,
         z:directed && reverseX?-raw.z:raw.z},tray,directed)
-      animate()
+      if(driveFrame) driveFrame(false)
+      else animate()
     } else if(e instanceof TouchEvent) {
       if(e.legacyClick) { this.touch=undefined; tap(); return }
       if(e.phase==='start') { this.touch=e; this.moved=false; return }
@@ -441,6 +464,18 @@ async function connect() {
 class Phone extends UIScene {
   private w=state(320)
   private h=state(150)
+  protected override onCreate() {
+    const sync=(visible:boolean)=>{
+      const was=phoneVisible
+      phoneVisible=visible
+      if(visible && !was && !tray.rolling) phoneFrame.set(snapshot())
+    }
+    const off=appContext.onSceneVisibilityChanged(e=>{
+      if(e.target==='phone') sync(e.visible)
+    })
+    this.container.registerSceneCleanup(()=>{ off() })
+    sync(appContext.isSceneVisible('phone'))
+  }
   protected override onResize(s:Size) {
     super.onResize(s)
     const width=Math.max(1,Math.min(520,s.width-40))
