@@ -18,11 +18,11 @@ export class Gesture {
   private quiet = 0
   private armed = false
 
-  reset() {
+  reset(armed = false) {
     this.last = undefined
     this.window.length = 0
     this.quiet = 0
-    this.armed = false
+    this.armed = armed
   }
 
   feed(s:Sample, die:Pick<Die,"rolling" | "launch" | "nudge">, deviceAxes:boolean) {
@@ -30,7 +30,12 @@ export class Gesture {
     const prev = this.last
     if (prev && prev.clockId === s.clockId && prev.timestampUs >= s.timestampUs) return
     this.last = s
-    if (!prev || prev.clockId !== s.clockId || s.timestampUs-prev.timestampUs > 120000) {
+    if (!prev) {
+      this.window.length = 0
+      this.quiet = 0
+      return
+    }
+    if (prev.clockId !== s.clockId || s.timestampUs-prev.timestampUs > 120000) {
       this.reset()
       this.last = s
       return

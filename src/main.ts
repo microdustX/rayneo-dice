@@ -87,12 +87,13 @@ let active:Glasses|undefined
 
 const horizontalLabel=state('左右方向 · 原向'), verticalLabel=state('上下方向 · 原向')
 let reverseX=false, reverseY=false
-function setAxes(x:boolean,y:boolean) {
+function setAxes(x:boolean,y:boolean,arm=false) {
+  const changed=x!==reverseX || y!==reverseY
   reverseX=x
   reverseY=y
   horizontalLabel.set('左右方向 · '+(x?'反转':'原向'))
   verticalLabel.set('上下方向 · '+(y?'反转':'原向'))
-  gesture.reset()
+  if(changed) gesture.reset(arm)
 }
 
 const calibrationLabel=state('校准头动方向')
@@ -100,7 +101,7 @@ let calibration:Calibration|undefined
 function cancelCalibration() {
   if(!calibration) return
   calibration=undefined
-  gesture.reset()
+  gesture.reset(true)
   setBusy(false)
   caption.set(summary())
   calibrationLabel.set('校准头动方向')
@@ -130,7 +131,7 @@ function choose(size:number,sides:Mode=tray.sides) {
   if(tray.rolling) return
   stopMenuFeedback()
   selection=0
-  gesture.reset()
+  gesture.reset(true)
   const maxCount=sides===6?maxPipped():sides===100?2:1
   size=sides===100?2:Math.max(1,Math.min(maxCount,size))
   const multi=isPippedSix(sides)
@@ -412,10 +413,10 @@ class Glasses extends UIScene {
         frequencyHz:Math.max(caps.minFrequencyHz,Math.min(50,caps.maxFrequencyHz)),coordinateFrame})
       if(id!==this.generation) { await lease.stop(); return }
       this.lease=lease
-      gesture.reset()
+      gesture.reset(true)
       const native=lease.components?.find(c=>c.component==='gyroscope')?.nativeFrameId
       this.profile='directions_v1_'+[lease.source,lease.coordinateFrame,caps.mountingProfileId,native].join('_')
-      setAxes(false,false)
+      setAxes(false,false,true)
       this.showStatus()
       try {
         const [saved,flips]=await Promise.all([
@@ -424,10 +425,10 @@ class Glasses extends UIScene {
         if(this.lease!==lease || calibration || this.axes) return
         // Correct the reported horizontal inversion for the existing calibration.
         // New measurements already use the wearer's right/down reference.
-        setAxes(flips?.x??(lease.coordinateFrame==='sensor' && validAxes(saved)),flips?.y??false)
+        setAxes(flips?.x??(lease.coordinateFrame==='sensor' && validAxes(saved)),flips?.y??false,true)
         if(this.lease===lease && !calibration && !this.axes && validAxes(saved)) {
           this.axes=saved
-          gesture.reset()
+          gesture.reset(true)
           this.showStatus()
         }
       } catch { /* Calibration also works in memory if storage is unavailable. */ }
@@ -748,13 +749,12 @@ class Phone extends UIScene {
 }
 
 export async function main() {
-  await appContext.runScene(Phone,{on:'phone'})
-  // Never block the first frame or overwrite a tap while storage is loading.
+  // Launch Phone and Glasses scenes in parallel so IMU is ready immediately.
   void storage.get<boolean>(glyphKey).then(saved=>{
     if(!glyphChanged) setGlyphMode(saved===true)
   }).catch(()=>{})
   void storage.get<boolean>(moreDiceKey).then(saved=>{
     if(!moreDiceChanged) setMoreDice(saved===true)
   }).catch(()=>{})
-  await connect()
+  await Promise.all([appContext.runScene(Phone,{on:'phone'}),connect()])
 }

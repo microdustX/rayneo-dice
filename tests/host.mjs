@@ -789,6 +789,14 @@ test('moreDice setting defaults to max 4 dice, unlocks 5-6 when enabled, and cla
   assert.equal(hud.bind.get().dice.length,4)
 })
 
+test('head motion triggers immediately after startup without requiring an initial still wait',async()=>{
+  const h=await host()
+  // Immediately turn head (no initial zero-motion samples!) — should launch right after the 200ms integration window.
+  for(let i=1;i<=12;i++) h.gyro(1,i,1)
+  assert.ok(h.running())
+  h.finish()
+})
+
 test('a touch begun during rolling cannot trigger another roll on release',async()=>{
   const h=await host()
   h.key(22)
