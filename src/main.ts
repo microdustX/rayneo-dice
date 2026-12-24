@@ -5,8 +5,9 @@ import {Tray,Gesture,thresholds} from './physics'
 import type {Mode} from './cube'
 import {corners,draw,Frame} from './draw'
 
+const isSix=(sides:Mode)=>sides===6 || sides==='6n'
 function createTray(size:number,sides:Mode=6) {
-  return new Tray(size,()=>crypto.randomInt(1,sides===100?11:sides+1),()=>{
+  return new Tray(size,()=>crypto.randomInt(1,sides===100?11:sides==='6n'?7:sides+1),()=>{
     result.set('随机数不可用，请重试')
     caption.set('本轮未开始，请重试')
   },sides)
@@ -41,7 +42,7 @@ const history=state('最近点数'), busy=state(false)
 const countDisabled=state(false)
 function setBusy(value:boolean) {
   busy.set(value)
-  countDisabled.set(value || tray.sides!==6)
+  countDisabled.set(value || !isSix(tray.sides))
 }
 const recent:number[]=[]
 let timer:ReturnType<typeof setInterval>|undefined
@@ -76,8 +77,9 @@ function cancelCalibration() {
   calibrationLabel.set('校准头动方向')
 }
 
-const shapes:Mode[]=[6,4,8,10,12,20,100]
-const shapeNames={4:'四面骰',6:'六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
+const shapes:Mode[]=[6,'6n',4,8,10,12,20,100]
+const shapeNames:Record<Mode,string>={4:'四面骰',6:'六面骰','6n':'数字六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
+const shapeTag=(sides:Mode)=>sides==='6n'?'D6':('D'+sides)
 const shapeLabel=state('骰型 · D6 六面骰')
 const modeLabel=state('骰子数量  ·  1 颗')
 
@@ -87,8 +89,8 @@ function summary() {
     const {tens,ones,value}=tray.percentile
     return tens+'0  ·  '+ones+'  →  '+value+' 点'
   }
-  if(!tray.count && tray.sides!==6) return 'D'+tray.sides+'  ·  仅单颗  ·  滑动投骰'
-  if(!tray.count) return 'D'+tray.sides+'  ·  滑动投骰  ·  轻点菜单'
+  if(!tray.count && !isSix(tray.sides)) return 'D'+tray.sides+'  ·  仅单颗  ·  滑动投骰'
+  if(!tray.count) return (tray.sides==='6n'?'D6 数字':'D6')+'  ·  滑动投骰  ·  轻点菜单'
   const faces=tray.faces
   return faces.length===1 ? faces[0]+' 点' :
     faces.join(' + ')+'  =  '+faces.reduce((a,b)=>a+b,0)+' 点'
@@ -99,16 +101,17 @@ function choose(size:number,sides:Mode=tray.sides) {
   stopMenuFeedback()
   selection=0
   gesture.reset()
-  if(sides!==6) size=sides===100?2:1
+  const multi=isSix(sides)
+  if(!multi) size=sides===100?2:1
   if(size!==tray.dice.length || sides!==tray.sides) {
     tray=createTray(size,sides)
-    shapeLabel.set('骰型 · D'+sides+' '+shapeNames[sides])
+    shapeLabel.set('骰型 · '+shapeTag(sides)+' '+shapeNames[sides])
     recent.length=0
     history.set('最近点数')
     result.set('准备投骰')
     lastDirection.set('等待起投')
-    countDisabled.set(busy.get() || sides!==6)
-    modeLabel.set(sides===100?'百分骰  ·  十位 + 个位':sides!==6?'骰子数量  ·  仅单颗':'骰子数量  ·  '+size+' 颗')
+    countDisabled.set(busy.get() || !multi)
+    modeLabel.set(sides===100?'百分骰  ·  十位 + 个位':!multi?'骰子数量  ·  仅单颗':'骰子数量  ·  '+size+' 颗')
   }
   edgeOpacity.set(1)
   const pose=snapshot()
@@ -139,7 +142,7 @@ function highlight(size:number) {
 function tap() {
   if(calibration) { active?.calibrate(); return }
   if(tray.rolling) return
-  if(tray.sides!==6) return
+  if(!isSix(tray.sides)) return
   if(selection) choose(selection)
   else highlight(tray.dice.length)
 }
@@ -518,7 +521,7 @@ class Phone extends UIScene {
         gesture.reset()
         sensitivity.set(angleLabel())
       }),Space(12),Button({label:'连接眼镜 / 重试头动'}).style(secondary).onClick(()=>void connect()),
-      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。点击骰型切换 D6、D4、D8、D10、D12、D20、D100。D100 固定两颗十面骰，双位数读十位，单个数字读个位，00 和 0 合为 100。D4 至 D20 中除 D6 外限单颗。D6 可轻点镜腿打开数量菜单，滑动选择 1 至 3 颗，轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
+      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。点击骰型切换 D6、数字 D6、D4、D8、D10、D12、D20、D100。D100 固定两颗十面骰，双位数读十位，单个数字读个位，00 和 0 合为 100。D4 至 D20 中除 D6 外限单颗。D6 与数字 D6 可轻点镜腿打开数量菜单，滑动选择 1 至 3 颗，轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
         .style({width:full,fontSize:15,textColor:0xbad1d6}),Space(30)
     ]).style({width:full,padding:{left:20,right:20,top:0,bottom:0}})])
       .style({width:full,height:full,background:0x09131f})

@@ -418,9 +418,9 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
   const h=await host(false,'device',new Map(),(lo,hi)=>{calls.push([lo,hi]);return hi-1})
   const button=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
   const hud=h.nodes.glasses.find(n=>n.bind)
-  for(const sides of [4,8,10,12,20,100,6]) {
+  for(const sides of ['6n',4,8,10,12,20,100,6]) {
     button.click()
-    assert.ok(button.label.get().includes('D'+sides))
+    assert.ok(button.label.get().includes(sides==='6n'?'数字六面骰':'D'+sides))
     h.key(22)
     h.finish()
     if(sides===100) {
@@ -430,18 +430,24 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
       assert.ok(h.nodes.phone.some(n=>n.str?.get?.()==='最近点数    100'))
       continue
     }
-    assert.deepEqual(calls.at(-1),[1,sides+1])
-    assert.ok(h.nodes.glasses.some(n=>n.str?.get?.()===sides+' 点'))
-    let clips=0, lines=0
+    const maxFace=sides==='6n'?6:sides
+    assert.deepEqual(calls.at(-1),[1,maxFace+1])
+    assert.ok(h.nodes.glasses.some(n=>n.str?.get?.()===maxFace+' 点'))
+    let clips=0, lines=0, circles=0
     const canvas={save(){},restore(){},translate(){},scale(){},rotate(){},drawRect(){},
-      drawCircle(){},clipRect(){clips++},drawLine(){lines++}}
+      drawCircle(){circles++},clipRect(){clips++},drawLine(){lines++}}
     hud.draw({canvas,context:hud.bind.get(),rect:{x:0,y:0,width:540,height:188}})
     assert.equal(clips,0)
     if(sides!==6) {
+      assert.equal(circles,0)
       const faces=hud.bind.get().dice[0]
       assert.ok(faces[0].label.length>0)
-      if(sides<=8) assert.equal(faces.filter(f=>f.label.length).length,sides===8?4:1)
-      if(sides>=10) {
+      if(sides==='6n') {
+        assert.equal(faces.length,1)
+        assert.equal(faces[0].edges.length,16) // 4 square edges
+      }
+      if(sides===4 || sides===8) assert.equal(faces.filter(f=>f.label.length).length,sides===8?4:1)
+      if(typeof sides==='number' && sides>=10) {
         assert.equal(faces.filter(f=>f.label.length).length,sides===20?10:sides===12?6:5)
       }
       assert.equal(lines,faces.reduce((n,f)=>n+(f.edges.length+f.label.length)/4,0))
@@ -462,6 +468,28 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
   count.click()
   count.click()
   assert.equal(hud.bind.get().dice.length,3)
+  // Numeric D6 supports 1–3 dice and wireframe rendering just like polyhedra.
+  shape.click()
+  assert.ok(!count.disabled.get())
+  h.key(23)
+  h.key(22)
+  h.key(23)
+  assert.equal(hud.bind.get().dice.length,2)
+  h.key(22)
+  assert.ok(h.running())
+  h.step(40)
+  {
+    const context=hud.bind.get()
+    assert.equal(context.dice.length,2)
+    let lines=0, circles=0
+    const canvas={save(){},restore(){},translate(){},scale(){},
+      drawLine(p,...args){assert.ok(args.every(Number.isFinite));lines++},
+      drawCircle(){circles++}}
+    hud.draw({canvas,context,rect:{x:0,y:0,width:540,height:188}})
+    assert.equal(circles,0)
+    assert.ok(lines>0)
+  }
+  h.finish()
   for(const sides of [4,8,10,12,20,100]) {
     shape.click()
     assert.ok(count.disabled.get())
@@ -508,7 +536,7 @@ test('front numerals stay upright, separated and inside the D20 face',async()=>{
   let value=1
   const h=await host(false,'device',new Map(),()=>value)
   const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
-  for(let i=0;i<5;i++) shape.click()
+  for(let i=0;i<6;i++) shape.click()
   const hud=h.nodes.glasses.find(n=>n.bind)
   for(;value<=20;value++) {
     h.key(22)
@@ -541,7 +569,7 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
   const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
-  for(const count of [1,4,5,6,10,5]) {
+  for(const count of [1,1,4,5,6,10,5]) {
     shape.click()
     h.key(22)
     for(let i=0;i<34;i++) h.step(40)
@@ -563,7 +591,7 @@ test('full glyph preference applies mid-roll, during braking and after restart',
   async function setup(){
     const h=await host(false,'device',store)
     const button=prefix=>h.nodes.phone.find(n=>n.label?.get?.()?.startsWith(prefix))
-    for(let i=0;i<5;i++) button('骰型').click()
+    for(let i=0;i<6;i++) button('骰型').click()
     const phone=h.nodes.phone.find(n=>n.bind)
     const hud=h.nodes.glasses.find(n=>n.bind)
     return {h,toggle:button('完整字形'),phone,hud}

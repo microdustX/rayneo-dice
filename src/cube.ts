@@ -1,5 +1,5 @@
 export type Sides=4|6|8|10|12|20
-export type Mode=Sides|100
+export type Mode=Sides|'6n'|100
 type V = [number,number,number]
 const X:V=[1,0,0], Y:V=[0,1,0], Z:V=[0,0,1]
 const planes:V[][]=[

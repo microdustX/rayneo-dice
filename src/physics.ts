@@ -100,8 +100,10 @@ export class Die {
   x=270
   private readonly drawFace:()=>number
   readonly place?:'tens'|'ones'
-  constructor(drawFace:()=>number,index=0,total=1,sides:Sides=6,place?:'tens'|'ones') {
+  readonly numeric:boolean
+  constructor(drawFace:()=>number,index=0,total=1,sides:Sides=6,place?:'tens'|'ones',numeric=sides!==6) {
     this.place=place
+    this.numeric=numeric
     this.drawFace=drawFace
     const width=540/total
     this.sides=sides
@@ -347,6 +349,8 @@ export class Tray {
     this.onDrawError=onDrawError
     this.dice=sides===100
       ? [new Die(drawFace,0,2,10,'tens'),new Die(drawFace,1,2,10,'ones')]
+      : sides==='6n'
+      ? Array.from({length:size},(_,i)=>new Die(drawFace,i,size,6,undefined,true))
       : Array.from({length:size},(_,i)=>new Die(drawFace,i,size,sides))
   }
   get rolling() { return this.dice.some(d=>d.rolling) }

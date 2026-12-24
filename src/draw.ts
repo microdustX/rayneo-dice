@@ -1,12 +1,15 @@
 import {State,type Canvas,type DrawHandler} from 'rapp'
 import {visibleFaces,solids,pips,type Sides} from './cube'
 
-type Pose = {readonly sides?:Sides, readonly place?:'tens'|'ones', readonly braking?:boolean, readonly rolling?:boolean, readonly radius?:number,readonly x:number, readonly y:number, readonly orientation:readonly number[]}
-
+type Pose = {readonly sides?:Sides, readonly numeric?:boolean, readonly place?:'tens'|'ones', readonly braking?:boolean, readonly rolling?:boolean, readonly radius?:number,readonly x:number, readonly y:number, readonly orientation:readonly number[]}
 
 type Point = {x:number,y:number}
 const r1=(n:number)=>Math.round(n*10)/10
 const r3=(n:number)=>Math.round(n*1000)/1000
+const cubeK=1/Math.sqrt(3)
+const cubeSquare={depth:cubeK,inset:cubeK,corners:[
+  {a:-cubeK,b:-cubeK},{a:cubeK,b:-cubeK},{a:cubeK,b:cubeK},{a:-cubeK,b:cubeK}
+]}
 function samePt(ax:number,ay:number,bx:number,by:number) {
   return Math.abs(ax-bx)<0.05 && Math.abs(ay-by)<0.05
 }
@@ -41,17 +44,18 @@ export function project(f:Pose,alwaysFull=false) {
   const full=alwaysFull || !f.rolling || f.braking===true
   const faces=[]
   const sides=f.sides??6, radius=f.radius??62.4
+  const wire=sides!==6 || f.numeric===true
   const depth=sides===4?radius/3:radius/Math.sqrt(3)
   const extent=r1(sides===6?36*radius/62.4:Math.sqrt(radius*radius-depth*depth))
   const visible=visibleFaces(f.orientation,sides)
   const seen:number[]=[]
-  if(sides!==6) visible.sort((a,b)=>b.normal[2]-a.normal[2])
+  if(wire) visible.sort((a,b)=>b.normal[2]-a.normal[2])
   for(const {index,normal:[nx,ny,nz],u,v} of visible) {
     if(nz<0.018) continue
-    const polygon=sides===4 || sides===6 || sides===8?undefined:solids[sides].faces[index]
+    const polygon=sides===6?(wire?cubeSquare:undefined):sides===4 || sides===8?undefined:solids[sides].faces[index]
     const distance=polygon?polygon.depth*radius:depth
     const x=f.x+distance*nx, y=f.y+distance*ny
-    if(sides!==6) {
+    if(wire) {
       const lead:boolean=faces.length===0
       const edges=polygonEdges(x,y,polygon?radius:extent,u,v,seen,polygon?.corners)
       const digit=(index+1)%10
@@ -113,12 +117,12 @@ export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
   for(const faces of frame.dice) {
     const lead=faces[0]
     if(!lead) continue
-    if(lead.sides!==6) {
+    if(lead.edges) {
       const bright=glasses?0x98ffae:0xabf9cd
       const leadStroke={color:bright,strokeWidth:3}
       const sideStroke={color:0x53b575,strokeWidth:2}
       for(const f of faces) {
-        if(f.sides===6) continue
+        if(!f.edges) continue
         const stroke=f===lead?leadStroke:sideStroke
         for(let i=0;i<f.edges.length;i+=4)
           canvas.drawLine(stroke,f.edges[i],f.edges[i+1],f.edges[i+2],f.edges[i+3])
@@ -130,7 +134,7 @@ export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
       continue
     }
     for(const f of faces) {
-      if(f.sides!==6) continue
+      if(f.edges) continue
       const {index,x,y,sign,axis,nz,rotation,round}=f
       canvas.save()
       canvas.translate(x,y)
