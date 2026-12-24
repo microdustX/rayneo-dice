@@ -161,16 +161,16 @@ test('six moving D6 dice share a tray, stay separated and settle together',()=>{
   const tray=new Tray(6,drawFace)
   assert.equal(tray.dice.length,6)
   for(const a of tray.dice) for(const b of tray.dice) {
-    if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=71.95)
+    if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=99.95)
   }
   tray.launch(1,1,seeded(909))
   for(let i=0;i<200;i++) {
     tray.nudge({x:1,y:1,z:1},0.02,false)
     tray.advance(0.02)
     for(const a of tray.dice) {
-      assert.ok(a.x>=39.9 && a.x<=500.1 && a.y>=39.9 && a.y<=180.1)
+      assert.ok(a.x>=53.9 && a.x<=486.1 && a.y>=53.9 && a.y<=166.1)
       for(const b of tray.dice) {
-        if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=71.95)
+        if(a!==b) assert.ok(Math.hypot(b.x-a.x,b.y-a.y)>=99.95)
       }
     }
     assert.ok(tray.dice.every(d=>d.rolling))
