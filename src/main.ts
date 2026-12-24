@@ -16,6 +16,7 @@ let tray=createTray(1)
 const gesture=new Gesture()
 let selection=0 // 0 for play, 1..menuItems.length for highlighted carousel slot
 let menuPos=5 // animated float position in menuItems (5 = default D6 × 1)
+let pendingMenu=0
 const frameMs=20
 let serial=0, drawn=0
 const glyphKey='always_full_glyphs'
@@ -141,21 +142,32 @@ function highlight(index:number) {
   gesture.reset()
   if(!moving || Math.abs(target-from)<0.001) {
     menuPos=target
-    frame.set(snapshot(target))
+    const pose=snapshot(target)
+    pendingMenu=pose.serial
+    frame.set(pose)
   } else {
     const start=performance.now()
-    const duration=180
+    const duration=140
     menuTimer=setInterval(()=>{
       const t=Math.min(1,(performance.now()-start)/duration)
       const ease=1-(1-t)**3
       menuPos=from+(target-from)*ease
-      frame.set(snapshot(menuPos))
       if(t>=1) {
         menuPos=target
         stopMenuFeedback()
+        const pose=snapshot(target)
+        pendingMenu=pose.serial
+        frame.set(pose)
+      } else if(drawn>=pendingMenu) {
+        const pose=snapshot(menuPos)
+        pendingMenu=pose.serial
+        frame.set(pose)
       }
-    },frameMs)
-    frame.set(snapshot(menuPos))
+    },60)
+    menuPos=from+(target-from)*0.35
+    const pose=snapshot(menuPos)
+    pendingMenu=pose.serial
+    frame.set(pose)
   }
   caption.set(menuItems[target].title+'    滑动切换 · 轻点确认')
 }

@@ -254,7 +254,7 @@ function drawPolyIcon(canvas:Canvas,sides:Mode,tag:string,cx:number,cy:number,r:
     }
   }
   const drawTag=(text:string,tx:number,ty:number,size:number)=>{
-    const paths=fullLabels[text]
+    const paths=fastLabels[text]
     if(!paths) return
     const ink={color,strokeCap:'round' as const,strokeWidth:Math.max(1.6,strokeWidth*0.95)}
     for(const path of paths) {
@@ -308,7 +308,7 @@ function drawPolyIcon(canvas:Canvas,sides:Mode,tag:string,cx:number,cy:number,r:
   }
 }
 
-function drawPippedIcon(canvas:Canvas,count:number,cx:number,cy:number,scale:number,ink:number,paper:number) {
+function drawPippedIcon(canvas:Canvas,count:number,cx:number,cy:number,scale:number,ink:number,paper:number,detailed:boolean) {
   const layouts:Record<number,readonly [number,number][]>={
     1:[[0,0]],
     2:[[-28,-14],[28,14]],
@@ -321,11 +321,15 @@ function drawPippedIcon(canvas:Canvas,count:number,cx:number,cy:number,scale:num
   const r=Math.max(4,Math.round(half*0.28))
   const faces=[4,1,3,5,2,0]
   const pts=layouts[count]??layouts[1]
+  const box={style:'fill' as const,color:ink}
+  const dot={style:'fill' as const,color:paper}
+  const dotR=Math.max(1.6,half*0.18)
   for(let i=0;i<count;i++) {
     const x=cx+pts[i][0]*scale, y=cy+pts[i][1]*scale
-    canvas.drawRect({style:'fill',color:ink},x-half,y-half,2*half,2*half,r)
+    canvas.drawRect(box,x-half,y-half,2*half,2*half,r)
+    if(!detailed) continue
     for(const [a,b] of pips[faces[i%faces.length]]) {
-      canvas.drawCircle({style:'fill',color:paper},x+a*half*0.52,y+b*half*0.52,Math.max(1.6,half*0.18))
+      canvas.drawCircle(dot,x+a*half*0.52,y+b*half*0.52,dotR)
     }
   }
 }
@@ -338,7 +342,7 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
   const activeIdx=selection-1
   for(let i=0;i<menuItems.length;i++) {
     const delta=i-pos
-    if(Math.abs(delta)>1.85) continue
+    if(Math.abs(delta)>1.35) continue
     const focus=Math.max(0,1-Math.abs(delta))
     const scale=0.76+0.24*focus
     const cx=270+delta*stride
@@ -352,7 +356,7 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
       cx-w/2,cy-h/2,w,h,Math.round(20*scale)
     )
     const item=menuItems[i]
-    if(item.sides===6) drawPippedIcon(canvas,item.size,cx,cy,scale,ink,paper)
+    if(item.sides===6) drawPippedIcon(canvas,item.size,cx,cy,scale,ink,paper,highlighted)
     else drawPolyIcon(canvas,item.sides,item.tag,cx,cy,44*scale,ink,highlighted?2.8:2)
   }
   // Directional edge chevrons indicate remaining items on each side.
@@ -365,14 +369,9 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
     canvas.drawLine(chevron,522,76,530,84)
     canvas.drawLine(chevron,530,84,522,92)
   }
-  // Bottom progress dots with the selected slot expanded into a bright pill.
-  const total=menuItems.length
-  const step=14, startX=270-(total-1)*step/2
-  for(let i=0;i<total;i++) {
-    const dist=Math.abs(i-pos)
-    const f=Math.max(0,1-dist)
-    const dotW=5+13*f
-    const color=f>0.5?bright:i===5?0x4f9d69:0x2a5c3b
-    canvas.drawRect({style:'fill',color},startX+i*step-dotW/2,171,dotW,6,3)
-  }
+  // Compact 2-rect progress track + sliding thumb (replaces 13 individual dots).
+  const trackW=180, trackX=270-trackW/2, thumbW=24
+  canvas.drawRect({style:'fill',color:0x2a5c3b},trackX,172,trackW,4,2)
+  const thumbX=trackX+(trackW-thumbW)*(pos/(menuItems.length-1))
+  canvas.drawRect({style:'fill',color:bright},thumbX,171,thumbW,6,3)
 }

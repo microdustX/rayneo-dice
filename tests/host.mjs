@@ -177,7 +177,7 @@ test('carousel menu renders center highlight, neighbors, polyhedra icons and pro
       drawCircle(p){checkPaint(p);circles++}
     }
     board.draw({context:board.bind.get(),canvas,rect:{x:0,y:0,width:540,height:188}})
-    assert.ok(rects>=15) // 13 progress dots + visible cards
+    assert.ok(rects>=4) // track + thumb + visible cards
     assert.ok(lines>0) // chevrons and/or polyhedron icon strokes
   }
 })
@@ -203,8 +203,9 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   touch('start',0)
   touch('move',-19) // swipe left -> D6 × 2 (index 4, selection 5)
   assert.equal(view().selection,5)
-  assert.equal(h.interval(),20)
-  h.step(40)
+  assert.equal(h.interval(),60)
+  renderHud(h.nodes.glasses.find(n=>n.bind))
+  h.step(60)
   assert.ok(view().menuPos>4 && view().menuPos<5)
   touch('move',-100)
   touch('end',-100)
@@ -220,12 +221,12 @@ test('menu reacts on crossing, consumes the swipe and confirms latest selection 
   h.finish()
 })
 
-test('menu timers stop at 180 ms or on hide, and drift cannot confirm a choice',async()=>{
+test('menu timers stop at 140 ms or on hide, and drift cannot confirm a choice',async()=>{
   const h=await host()
   const view=()=>h.nodes.glasses.find(n=>n.draw).bind.get()
   h.key(23)
   h.key(22) // swipe right -> D4 (index 6, selection 7)
-  h.step(180)
+  h.step(140)
   assert.equal(view().menuPos,6)
   assert.ok(!h.running())
   for(const [phase,x] of [['start',0],['move',15],['end',1]])
@@ -393,7 +394,7 @@ test('SDK draws one unbiased integer per die and skips the whole round on RNG er
 
 
 function renderHud(board,context=board.bind.get()) {
-  const canvas={save(){},restore(){},translate(){},rotate(){},scale(){},drawRect(){},drawCircle(){}}
+  const canvas={save(){},restore(){},translate(){},rotate(){},scale(){},drawRect(){},drawCircle(){},drawLine(){}}
   board.draw({canvas,context,rect:{x:0,y:0,width:540,height:188}})
 }
 
