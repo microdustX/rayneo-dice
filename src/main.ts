@@ -3,7 +3,7 @@ import {appContext,crypto,Button,Column,Custom,Dimension,Image,IMUEvent,KeyEvent
 import {Calibration,mapped,validAxes,type Axes} from './direction'
 import {Tray,Gesture,thresholds} from './physics'
 import type {Mode} from './cube'
-import {corners,draw,drawCountPill,drawDiceTile,Frame,menuItems,PickerState} from './draw'
+import {corners,draw,drawDiceTile,Frame,menuItems,PickerState} from './draw'
 
 const isPippedSix=(sides:Mode)=>sides===6
 function createTray(size:number,sides:Mode=6) {
@@ -58,8 +58,19 @@ const countDisabled=state(false)
 const rollOpacity=state(1)
 const picker=state(new PickerState(6,1,false,false))
 const settingsOpen=state(false)
+const pillBg=Array.from({length:6},(_,i)=>state(i===0?0xe6c98f:0x1b1b22))
+const pillFg=Array.from({length:6},(_,i)=>state(i===0?0x111114:0xc5c0b6))
+const extraPillOpacity=state(0)
 function syncPicker() {
-  picker.set(new PickerState(tray.sides,tray.dice.length,busy.get(),moreDice))
+  const dis=busy.get(), max=tray.sides===6?maxPipped():0
+  picker.set(new PickerState(tray.sides,tray.dice.length,dis,moreDice))
+  extraPillOpacity.set(moreDice?1:0)
+  for(let i=0;i<6;i++) {
+    const allowed=(i+1)<=max && !dis
+    const active=allowed && tray.dice.length===i+1
+    pillBg[i].set(active?0xe6c98f:allowed?0x1b1b22:0x141419)
+    pillFg[i].set(active?0x111114:allowed?0xc5c0b6:0x3e3d3a)
+  }
 }
 function setBusy(value:boolean) {
   busy.set(value)
@@ -604,9 +615,16 @@ class Phone extends UIScene {
     })
   }
   private countPill(n:number):UI {
-    return Custom({bind:picker,draw:({canvas,context,rect})=>{
-      if(rect) drawCountPill(canvas,rect,n,context)
-    }}).style({width:n>4?this.extraPillW:this.pillW,height:36}).onClick(()=>{
+    const i=n-1
+    return Stack({gravity:'center'},[
+      Text({str:String(n),gravity:'center'}).style({fontSize:14,textColor:pillFg[i]})
+    ]).style({
+      width:n>4?this.extraPillW:this.pillW,
+      height:36,
+      borderRadius:11,
+      background:pillBg[i],
+      opacity:n>4?extraPillOpacity:1
+    }).onClick(()=>{
       if(busy.get()) return
       if(tray.sides===6 && n<=maxPipped()) choose(n)
     })

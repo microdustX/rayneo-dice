@@ -449,12 +449,12 @@ test('missing HUD callback times out after 320ms, without a multi-second wait',a
 })
 
 function phonePicker(h) {
-  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick, ordered 普通骰, D4, D6, D8, D10, D12, D20, D100)
-  // followed by 6 count pills (Custom with onClick).
+  // In Phone.buildContent(): Stack with gravity 'center' and click:
+  // [0] = '完成', [1..8] = 8 dice tiles (普通骰, D4, D6, D8, D10, D12, D20, D100),
+  // [9..14] = 6 count pills (1..6), [15] = '投骰子'.
   const stacks=h.nodes.phone.filter(n=>n.gravity==='center' && n.click)
-  // stacks[0] is '完成' inside settingsCard, stacks[1..8] are the 8 dice tiles, stacks[9] is '投骰子'.
   const tiles=stacks.slice(1,9)
-  const pills=h.nodes.phone.filter(n=>n.draw && n.click)
+  const pills=stacks.slice(9,15)
   return {tiles,pills}
 }
 function phoneRoll(h) {
