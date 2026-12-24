@@ -26,7 +26,20 @@ function setGlyphMode(value:boolean) {
   alwaysFull=value
   glyphLabel.set(value?'完整字形  ·  全程显示':'完整字形  ·  减速时显示')
 }
-const snapshot=(pos=menuPos)=>new Frame(tray.dice,selection,pos,++serial,alwaysFull)
+const moreDiceKey='more_dice'
+let moreDice=false, moreDiceChanged=false
+const moreDiceLabel=state('更多骰子  ·  关闭（最多 4 颗）')
+const maxPipped=()=>moreDice?6:4
+const minMenuIndex=()=>moreDice?0:2
+let onLayoutUpdate:(()=>void)|undefined
+function setMoreDice(value:boolean) {
+  moreDice=value
+  moreDiceLabel.set(value?'更多骰子  ·  开启（最多 6 颗）':'更多骰子  ·  关闭（最多 4 颗）')
+  if(!value && tray.sides===6 && tray.dice.length>4 && !tray.rolling) choose(4,6)
+  else syncPicker()
+  onLayoutUpdate?.()
+}
+const snapshot=(pos=menuPos)=>new Frame(tray.dice,selection,pos,++serial,alwaysFull,minMenuIndex())
 const rollLabel=state('投骰子')
 let hudVisible=false, phoneVisible=true
 let finalFrame:{serial:number,finish:()=>void}|undefined
@@ -43,10 +56,10 @@ const status=state('正在连接眼镜…'), sensitivity=state(angleLabel())
 const history=state('最近点数'), busy=state(false)
 const countDisabled=state(false)
 const rollOpacity=state(1)
-const picker=state(new PickerState(6,1,false))
+const picker=state(new PickerState(6,1,false,false))
 const settingsOpen=state(false)
 function syncPicker() {
-  picker.set(new PickerState(tray.sides,tray.dice.length,busy.get()))
+  picker.set(new PickerState(tray.sides,tray.dice.length,busy.get(),moreDice))
 }
 function setBusy(value:boolean) {
   busy.set(value)
@@ -55,14 +68,13 @@ function setBusy(value:boolean) {
   syncPicker()
 }
 const recent:number[]=[]
-type SavedSession={tray:Tray,recent:number[],result:string,lastDirection:string,history:string}
+type SavedSession={tray:Tray,recent:number[],result:string,history:string}
 const savedSessions=new Map<string,SavedSession>()
 const sessionKey=(sides:Mode,size:number)=>sides===6?'6_'+size:String(sides)
 let timer:ReturnType<typeof setInterval>|undefined
 let active:Glasses|undefined
 
 const horizontalLabel=state('左右方向 · 原向'), verticalLabel=state('上下方向 · 原向')
-const lastDirection=state('等待起投')
 let reverseX=false, reverseY=false
 function setAxes(x:boolean,y:boolean) {
   reverseX=x
@@ -70,13 +82,6 @@ function setAxes(x:boolean,y:boolean) {
   horizontalLabel.set('左右方向 · '+(x?'反转':'原向'))
   verticalLabel.set('上下方向 · '+(y?'反转':'原向'))
   gesture.reset()
-}
-
-function describeLaunch() {
-  const {launchX:x,launchY:y}=tray
-  if(!x && !y) return '自由起投'
-  const sector=(Math.round(Math.atan2(y,x)*4/Math.PI)+8)%8
-  return '起投方向  ·  '+['向右','右下','向下','左下','向左','左上','向上','右上'][sector]
 }
 
 const calibrationLabel=state('校准头动方向')
@@ -115,13 +120,13 @@ function choose(size:number,sides:Mode=tray.sides) {
   stopMenuFeedback()
   selection=0
   gesture.reset()
-  const maxCount=sides===6?6:sides===100?2:1
+  const maxCount=sides===6?maxPipped():sides===100?2:1
   size=sides===100?2:Math.max(1,Math.min(maxCount,size))
   const multi=isPippedSix(sides)
   if(size!==tray.dice.length || sides!==tray.sides) {
     // Save current die's stopped pose & history before switching.
     savedSessions.set(sessionKey(tray.sides,tray.dice.length),{
-      tray,recent:recent.slice(),result:result.get(),lastDirection:lastDirection.get(),history:history.get()
+      tray,recent:recent.slice(),result:result.get(),history:history.get()
     })
     const key=sessionKey(sides,size)
     const restored=savedSessions.get(key)
@@ -130,14 +135,12 @@ function choose(size:number,sides:Mode=tray.sides) {
       recent.length=0
       recent.push(...restored.recent)
       result.set(restored.result)
-      lastDirection.set(restored.lastDirection)
       history.set(restored.history)
     } else {
       tray=createTray(size,sides)
       recent.length=0
       history.set('最近点数')
       result.set('准备投骰')
-      lastDirection.set('等待起投')
     }
     shapeLabel.set(shapeTitle(sides))
     countDisabled.set(busy.get() || !multi)
@@ -152,13 +155,13 @@ function choose(size:number,sides:Mode=tray.sides) {
 }
 
 function currentMenuIndex() {
-  if(tray.sides===6) return Math.max(0,Math.min(5,6-tray.dice.length))
+  if(tray.sides===6) return Math.max(minMenuIndex(),Math.min(5,6-tray.dice.length))
   const idx=menuItems.findIndex(m=>m.sides===tray.sides)
   return idx>=0?idx:5
 }
 
 function highlight(index:number) {
-  const target=Math.max(0,Math.min(menuItems.length-1,index))
+  const target=Math.max(minMenuIndex(),Math.min(menuItems.length-1,index))
   const moving=selection!==0
   stopMenuFeedback()
   const from=moving?menuPos:target
@@ -213,7 +216,7 @@ function scroll(step:number) {
   if(calibration) return
   if(!selection) roll()
   else {
-    const next=Math.max(0,Math.min(menuItems.length-1,(selection-1)+step))
+    const next=Math.max(minMenuIndex(),Math.min(menuItems.length-1,(selection-1)+step))
     if(next!==selection-1) highlight(next)
   }
 }
@@ -224,7 +227,6 @@ function animate() {
   setBusy(true)
   caption.set('')
   result.set('滚动中…')
-  lastDirection.set(describeLaunch())
   active?.clearTouch()
   const spacing=tray.dice.length===1?40:tray.dice.length<=3?60:80
   const phoneSpacing=40
@@ -550,9 +552,22 @@ class Phone extends UIScene {
   private w=state(320)
   private h=state(160)
   private tileW=state(74)
-  private pillW=state(46)
+  private pillW=state(72)
+  private extraPillW=state(0)
   private halfW=state(140)
+  private updatePills() {
+    const width=this.w.get()
+    if(moreDice) {
+      const pw=Math.max(36,Math.floor((width-40)/6))
+      this.pillW.set(pw)
+      this.extraPillW.set(pw)
+    } else {
+      this.pillW.set(Math.max(54,Math.floor((width-24)/4)))
+      this.extraPillW.set(0)
+    }
+  }
   protected override onCreate() {
+    onLayoutUpdate=()=>this.updatePills()
     const sync=(visible:boolean)=>{
       const was=phoneVisible
       phoneVisible=visible
@@ -561,8 +576,9 @@ class Phone extends UIScene {
     const off=appContext.onSceneVisibilityChanged(e=>{
       if(e.target==='phone') sync(e.visible)
     })
-    this.container.registerSceneCleanup(()=>{ off() })
+    this.container.registerSceneCleanup(()=>{ off(); onLayoutUpdate=undefined })
     sync(appContext.isSceneVisible('phone'))
+    this.updatePills()
   }
   protected override onResize(s:Size) {
     super.onResize(s)
@@ -570,8 +586,8 @@ class Phone extends UIScene {
     this.w.set(width)
     this.h.set(Math.round(width*248/540))
     this.tileW.set(Math.max(56,Math.floor((width-24)/4)))
-    this.pillW.set(Math.max(36,Math.floor((width-40)/6)))
     this.halfW.set(Math.max(100,Math.floor((width-48)/2)))
+    this.updatePills()
   }
   private diceTile(item:{mode:Mode,icon:string,label:string}):UI {
     return Stack({gravity:'center'},[
@@ -590,9 +606,9 @@ class Phone extends UIScene {
   private countPill(n:number):UI {
     return Custom({bind:picker,draw:({canvas,context,rect})=>{
       if(rect) drawCountPill(canvas,rect,n,context)
-    }}).style({width:this.pillW,height:36}).onClick(()=>{
+    }}).style({width:n>4?this.extraPillW:this.pillW,height:36}).onClick(()=>{
       if(busy.get()) return
-      if(tray.sides===6 && n<=6) choose(n)
+      if(tray.sides===6 && n<=maxPipped()) choose(n)
     })
   }
   private settingsCard():UI {
@@ -616,6 +632,12 @@ class Phone extends UIScene {
         void storage.set(glyphKey,alwaysFull).catch(()=>status.set('字形设置仅本次生效'))
       }),
       Space(10),
+      Button({label:moreDiceLabel,disabled:busy}).style(settingBtn).onClick(()=>{
+        moreDiceChanged=true
+        setMoreDice(!moreDice)
+        void storage.set(moreDiceKey,moreDice).catch(()=>status.set('更多骰子设置仅本次生效'))
+      }),
+      Space(10),
       Button({label:calibrationLabel}).style({...settingBtn,textColor:gold}).onClick(()=>{
         settingsOpen.set(false)
         if(active) active.calibrate()
@@ -635,7 +657,7 @@ class Phone extends UIScene {
       Space(10),
       Button({label:'连接眼镜 / 重试头动'}).style(settingBtn).onClick(()=>void connect()),
       Space(12),
-      Text({str:'完整字形默认减速时显示以保证流畅。镜腿滑动可投骰，轻点可打开眼镜端轮盘菜单。'})
+      Text({str:'完整字形默认减速时显示，普通骰默认最多 4 颗以保证流畅。镜腿轻点可打开眼镜端轮盘菜单。'})
         .style({width:full,fontSize:12,textColor:warmMuted})
     ]).style({width:full,padding:{left:18,right:18,top:18,bottom:18},background:0x15151a,borderRadius:22})
   }
@@ -667,8 +689,6 @@ class Phone extends UIScene {
       Space(16),
       // Prominent result & subtle history
       Text({str:result}).style({fontSize:32,textColor:ivory}),
-      Space(4),
-      Text({str:lastDirection}).style({fontSize:13,textColor:gold}),
       Space(6),
       Text({str:history}).style({fontSize:13,textColor:warmMuted}),
       Space(20),
@@ -714,6 +734,9 @@ export async function main() {
   // Never block the first frame or overwrite a tap while storage is loading.
   void storage.get<boolean>(glyphKey).then(saved=>{
     if(!glyphChanged) setGlyphMode(saved===true)
+  }).catch(()=>{})
+  void storage.get<boolean>(moreDiceKey).then(saved=>{
+    if(!moreDiceChanged) setMoreDice(saved===true)
   }).catch(()=>{})
   await connect()
 }

@@ -102,7 +102,7 @@ export function project(f:Pose,alwaysFull=false) {
 export class Frame {
   readonly dice:readonly (readonly ReturnType<typeof project>[number][])[]
   readonly menuPos:number
-  constructor(dice:readonly Pose[],readonly selection=0,menuPos=0,readonly serial=0,alwaysFull=false) {
+  constructor(dice:readonly Pose[],readonly selection=0,menuPos=0,readonly serial=0,alwaysFull=false,readonly menuMin=2) {
     this.menuPos=r3(menuPos)
     this.dice=selection?[]:dice.map(d=>project(d,alwaysFull))
   }
@@ -128,7 +128,7 @@ export const corners:DrawHandler=({canvas,rect})=>{
 
 export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
   if(glasses && frame.selection) {
-    drawMenu(canvas,frame.selection,frame.menuPos)
+    drawMenu(canvas,frame.selection,frame.menuPos,frame.menuMin)
     return
   }
   if(!glasses) edges(canvas,0x3a3429)
@@ -334,13 +334,13 @@ function drawPippedIcon(canvas:Canvas,count:number,cx:number,cy:number,scale:num
   }
 }
 
-// Smooth centered carousel menu. Left of default (D6 × 1) are 2–6 pipped D6;
+// Smooth centered carousel menu. Left of default (普通骰 × 1) are 2–4 (or 2–6) pipped dice;
 // right of default are numeric polyhedra D4, D6, D8, D10, D12, D20, D100.
-function drawMenu(canvas:Canvas,selection:number,pos:number) {
+function drawMenu(canvas:Canvas,selection:number,pos:number,minIdx=2) {
   const bright=0x98ffae, black=0x000000, mid=0x5bc27c, dim=0x35754a
   const stride=172
   const activeIdx=selection-1
-  for(let i=0;i<menuItems.length;i++) {
+  for(let i=minIdx;i<menuItems.length;i++) {
     const delta=i-pos
     if(Math.abs(delta)>1.35) continue
     const focus=Math.max(0,1-Math.abs(delta))
@@ -361,7 +361,7 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
   }
   // Directional edge chevrons indicate remaining items on each side.
   const chevron={color:mid,strokeWidth:2.5,strokeCap:'round' as const}
-  if(activeIdx>0) {
+  if(activeIdx>minIdx) {
     canvas.drawLine(chevron,18,76,10,84)
     canvas.drawLine(chevron,10,84,18,92)
   }
@@ -369,16 +369,18 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
     canvas.drawLine(chevron,522,76,530,84)
     canvas.drawLine(chevron,530,84,522,92)
   }
-  // Compact 2-rect progress track + sliding thumb (replaces 13 individual dots).
+  // Compact 2-rect progress track + sliding thumb.
   const trackW=180, trackX=270-trackW/2, thumbW=24
+  const span=Math.max(1,(menuItems.length-1)-minIdx)
+  const frac=Math.max(0,Math.min(1,(pos-minIdx)/span))
   canvas.drawRect({style:'fill',color:0x2a5c3b},trackX,172,trackW,4,2)
-  const thumbX=trackX+(trackW-thumbW)*(pos/(menuItems.length-1))
+  const thumbX=trackX+(trackW-thumbW)*frac
   canvas.drawRect({style:'fill',color:bright},thumbX,171,thumbW,6,3)
 }
 
 @State
 export class PickerState {
-  constructor(readonly mode:Mode, readonly count:number, readonly disabled:boolean) {}
+  constructor(readonly mode:Mode, readonly count:number, readonly disabled:boolean, readonly moreDice=false) {}
 }
 
 // Card frame for the phone-side 2×4 graphical dice selector (icon rendered via Image).
@@ -392,9 +394,10 @@ export function drawDiceTile(canvas:Canvas,rect:{x:number,y:number,width:number,
   }
 }
 
-// Graphical count pill (1–6) for the phone-side dice count row (pipped D6 only).
+// Graphical count pill (1–4, or 1–6 when moreDice is enabled) for pipped D6 only.
 export function drawCountPill(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},n:number,s:Readonly<PickerState>) {
-  const max=s.mode===6?6:0
+  if(rect.width<4) return
+  const max=s.mode===6?(s.moreDice?6:4):0
   const allowed=n<=max && !s.disabled
   const active=allowed && s.count===n
   const bg=active?0xe6c98f:allowed?0x1b1b22:0x141419

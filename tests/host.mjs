@@ -127,8 +127,9 @@ test('rolling cube projects solid shaded faces with dark pips on both displays',
   }
 })
 
-for(const size of [2,3,6]) test('menu blocks motion, selects '+size+' dice via left swipes and reports sum',async()=>{
+for(const size of [2,3,4,6]) test('menu blocks motion, selects '+size+' dice via left swipes and reports sum',async()=>{
   const h=await host()
+  if(size>4) h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('更多骰子')).click()
   const tap=()=>h.touch({legacyClick:true})
   const left=()=>h.key(21)
   const right=()=>h.key(22)
@@ -305,17 +306,22 @@ test('calibrate raw axes, persist only directions, restore them after reopening'
 test('existing raw calibration inverts only horizontal, settings persist independently',async()=>{
   const store=new Map([['directions_v1_simulated_sensor__',{right:[0,0,-1],down:[0,1,0]}]])
   const h=await host(false,'sensor',store)
-  const send=(r,y,z)=>{
+  const launchDelta=(r,y,z)=>{
+    const hud=r.nodes.glasses.find(n=>n.bind)
+    const before=hud.bind.get().dice[0][0]
     for(let i=0;i<42;i++) r.gyro(1,i,0,i<23?0:y,i<23?0:z)
+    assert.ok(r.running())
+    r.step(40)
+    const after=hud.bind.get().dice[0].reduce((a,b)=>a.nz>b.nz?a:b)
     r.finish()
-    return r.nodes.phone.find(n=>n.str?.get?.()?.startsWith('起投方向')).str.get()
+    return {dx:after.x-before.x,dy:after.y-before.y}
   }
-  assert.match(send(h,0,-1),/向左/)
+  assert.ok(launchDelta(h,0,-1).dx<0) // inverted horizontal -> launches left
   const fresh=await host(false,'sensor',store)
-  assert.match(send(fresh,-1,0),/向上/)
+  assert.ok(launchDelta(fresh,-1,0).dy<0) // non-inverted vertical -> launches up
   fresh.nodes.phone.find(n=>n.label?.get?.()?.includes('左右方向')).click()
   const again=await host(false,'sensor',store)
-  assert.match(send(again,0,-1),/向右/)
+  assert.ok(launchDelta(again,0,-1).dx>0) // flipped again -> launches right
 })
 
 test('delayed HUD: manual repeats are ignored, motion resumes twice and scores once',async()=>{
@@ -755,6 +761,32 @@ test('switching dice preserves each die type last stopped pose and history',asyn
   assert.equal(caption(),'18 点')
   assert.deepEqual(hud.bind.get().dice,d20Pose)
   assert.ok(h.nodes.phone.some(n=>n.str?.get?.()==='最近点数    18'))
+})
+
+test('moreDice setting defaults to max 4 dice, unlocks 5-6 when enabled, and clamps back on disable',async()=>{
+  const store=new Map()
+  const h=await host(false,'device',store)
+  const {pills}=phonePicker(h)
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  const toggle=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('更多骰子'))
+  assert.match(toggle.label.get(),/关闭/)
+  // Default cap is 4 dice on both phone pills and glasses carousel menu.
+  pills[3].click()
+  assert.equal(hud.bind.get().dice.length,4)
+  pills[5].click()
+  assert.equal(hud.bind.get().dice.length,4)
+  h.key(23) // opens at 4 dice (selection 3)
+  h.key(21) // swipe left clamps at 4 dice
+  assert.equal(hud.bind.get().selection,3)
+  h.key(23)
+  // Enable moreDice -> unlocks 5 and 6 dice and persists.
+  toggle.click()
+  assert.match(toggle.label.get(),/开启/)
+  pills[5].click()
+  assert.equal(hud.bind.get().dice.length,6)
+  // Disabling moreDice while on 6 dice automatically clamps back to 4 dice.
+  toggle.click()
+  assert.equal(hud.bind.get().dice.length,4)
 })
 
 test('a touch begun during rolling cannot trigger another roll on release',async()=>{
