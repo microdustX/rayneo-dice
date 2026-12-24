@@ -1,11 +1,40 @@
 # 随动掷骰子 · Orbit Dice
 
+<p align="center">
+  <strong>简体中文</strong> · <a href="README.en.md">English</a> · <a href="README.ja.md">日本語</a>
+</p>
+
 面向雷鸟 AR 眼镜（RayNeo iO）的体感多面骰子应用（RApp），基于 `@rayneo/rapp-pack` 与 TypeScript 构建。支持手机与眼镜双端同步显示、头动体感抛掷、物理碰撞与全套常用 TRPG 多面骰。
 
+## 实机运行截图
+
+<table>
+  <tr>
+    <td align="center" width="32%" rowspan="2">
+      <img src="docs/screenshots/phone-ui.png" alt="手机端香槟金主界面" width="240" /><br />
+      <sub>手机端香槟浅金主界面与 3D 选骰网格</sub>
+    </td>
+    <td align="center" width="68%">
+      <img src="docs/screenshots/glasses-d6-multi.png" alt="眼镜端 4 颗普通骰翻滚" width="100%" /><br />
+      <sub>眼镜端 AR 视角：多颗普通骰实时翻滚与碰撞</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/glasses-d20.png" alt="眼镜端 D20 二十面骰" width="48%" />
+      <img src="docs/screenshots/glasses-d100.png" alt="眼镜端 D100 百分骰" width="48%" /><br />
+      <sub>眼镜端 AR 视角：D20 二十面骰（18 点）与 D100 百分骰（70 · 8 → 78 点）</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>查看更多矢量字形与滚动投影渲染图</summary>
 <p align="center">
   <img src="docs/numerals.png" alt="多面骰字形与矢量轮廓预览" width="48%" />
   <img src="docs/d20-rolling.png" alt="D20 滚动投影效果预览" width="48%" />
 </p>
+</details>
 
 ## 特性亮点
 
@@ -87,6 +116,9 @@ npm run dev -- --network --no-simulator --open
 ```text
 rayneo-dice/
 ├── manifest.json          # RApp 清单与权限配置
+├── README.md              # 中文说明文档
+├── README.en.md           # English Documentation
+├── README.ja.md           # 日本語ドキュメント
 ├── src/
 │   ├── main.ts            # 手机/眼镜双端场景、设置浮层、IMU 生命周期与帧调度
 │   ├── physics.ts         # 手势积分、起投判定、碰撞与减速落正模型
@@ -101,6 +133,7 @@ rayneo-dice/
 │   ├── dice.mjs           # 物理、碰撞、阈值与 6000 轮抽点一致性测试
 │   └── host.mjs           # 模拟宿主双端状态、锁屏优化、菜单与设置持久化测试
 └── docs/
+    ├── screenshots/       # 手机端与眼镜端实机运行截图
     ├── dev-notes-v0.1.md  # v0.1 原始技术实现与真机验收清单存档
     ├── numerals.png       # 多面骰字形预览
     └── d20-rolling.png    # D20 滚动投影预览
