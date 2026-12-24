@@ -1,11 +1,11 @@
-import {appContext,crypto,Button,Column,Custom,Dimension,IMUEvent,KeyEvent,Row,Scroll,Space,Stack,
+import {appContext,crypto,Button,Column,Custom,Dimension,Image,IMUEvent,KeyEvent,Row,Scroll,Space,Stack,
   Text,TouchEvent,UIScene,sensors,storage,state,type State,type IMULease,type InputEvent,type Size,type UI} from 'rapp'
 import {Calibration,mapped,validAxes,type Axes} from './direction'
 import {Tray,Gesture,thresholds} from './physics'
 import type {Mode} from './cube'
 import {corners,draw,drawCountPill,drawDiceTile,Frame,menuItems,PickerState} from './draw'
 
-const isSix=(sides:Mode)=>sides===6 || sides==='6n'
+const isPippedSix=(sides:Mode)=>sides===6
 function createTray(size:number,sides:Mode=6) {
   return new Tray(size,()=>crypto.randomInt(1,sides===100?11:sides==='6n'?7:sides+1),()=>{
     result.set('随机数不可用，请重试')
@@ -49,7 +49,7 @@ function syncPicker() {
 }
 function setBusy(value:boolean) {
   busy.set(value)
-  countDisabled.set(value || !isSix(tray.sides))
+  countDisabled.set(value || !isPippedSix(tray.sides))
   syncPicker()
 }
 const recent:number[]=[]
@@ -85,7 +85,6 @@ function cancelCalibration() {
   calibrationLabel.set('校准头动方向')
 }
 
-const shapes:Mode[]=[6,'6n',4,8,10,12,20,100]
 const shapeNames:Record<Mode,string>={4:'四面骰',6:'六面骰','6n':'数字六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
 const shapeTag=(sides:Mode)=>sides==='6n'?'D6':('D'+sides)
 const shapeLabel=state('骰型 · D6 六面骰')
@@ -97,8 +96,7 @@ function summary() {
     const {tens,ones,value}=tray.percentile
     return tens+'0  ·  '+ones+'  →  '+value+' 点'
   }
-  if(!tray.count && !isSix(tray.sides)) return 'D'+tray.sides+'  ·  滑动投骰  ·  轻点菜单'
-  if(!tray.count) return (tray.sides==='6n'?'D6 数字':'D6')+'  ·  滑动投骰  ·  轻点菜单'
+  if(!tray.count) return (tray.sides==='6n'?'D6 数字':'D'+tray.sides)+'  ·  滑动投骰  ·  轻点菜单'
   const faces=tray.faces
   if(faces.length===1) return faces[0]+' 点'
   const sum=faces.reduce((a,b)=>a+b,0)
@@ -112,9 +110,9 @@ function choose(size:number,sides:Mode=tray.sides) {
   stopMenuFeedback()
   selection=0
   gesture.reset()
-  const maxCount=sides===6?6:sides==='6n'?3:sides===100?2:1
+  const maxCount=sides===6?6:sides===100?2:1
   size=sides===100?2:Math.max(1,Math.min(maxCount,size))
-  const multi=isSix(sides)
+  const multi=isPippedSix(sides)
   if(size!==tray.dice.length || sides!==tray.sides) {
     tray=createTray(size,sides)
     shapeLabel.set('骰型 · '+shapeTag(sides)+' '+shapeNames[sides])
@@ -517,15 +515,15 @@ async function connect() {
   } finally { connecting=false }
 }
 
-const phoneTiles:readonly {mode:Mode,tag:string,label:string}[]=[
-  {mode:6,tag:'6',label:'D6'},
-  {mode:'6n',tag:'6',label:'D6 数'},
-  {mode:4,tag:'4',label:'D4'},
-  {mode:8,tag:'8',label:'D8'},
-  {mode:10,tag:'10',label:'D10'},
-  {mode:12,tag:'12',label:'D12'},
-  {mode:20,tag:'20',label:'D20'},
-  {mode:100,tag:'00',label:'D100'}
+const phoneTiles:readonly {mode:Mode,icon:string,label:string}[]=[
+  {mode:4,icon:'@dice/d4.png',label:'D4'},
+  {mode:6,icon:'@dice/d6.png',label:'D6'},
+  {mode:'6n',icon:'@dice/d6n.png',label:'D6 数'},
+  {mode:8,icon:'@dice/d8.png',label:'D8'},
+  {mode:10,icon:'@dice/d10.png',label:'D10'},
+  {mode:12,icon:'@dice/d12.png',label:'D12'},
+  {mode:20,icon:'@dice/d20.png',label:'D20'},
+  {mode:100,icon:'@dice/d100.png',label:'D100'}
 ]
 
 class Phone extends UIScene {
@@ -555,13 +553,17 @@ class Phone extends UIScene {
     this.pillW.set(Math.max(36,Math.floor((width-40)/6)))
     this.halfW.set(Math.max(100,Math.floor((width-48)/2)))
   }
-  private diceTile(item:{mode:Mode,tag:string,label:string}):UI {
-    return Stack({gravity:'bottomCenter'},[
+  private diceTile(item:{mode:Mode,icon:string,label:string}):UI {
+    return Stack({gravity:'center'},[
       Custom({bind:picker,draw:({canvas,context,rect})=>{
-        if(rect) drawDiceTile(canvas,rect,item.mode,item.tag,context)
-      }}).style({width:this.tileW,height:72}),
-      Text({str:item.label,gravity:'center'}).style({width:this.tileW,height:20,fontSize:11,textColor:warmMuted})
-    ]).style({width:this.tileW,height:72}).onClick(()=>{
+        if(rect) drawDiceTile(canvas,rect,item.mode,context)
+      }}).style({width:this.tileW,height:80}),
+      Column({align:'center',justify:'center'},[
+        Image({res:item.icon,fit:'fit'}).style({width:46,height:46}),
+        Space(2),
+        Text({str:item.label,gravity:'center'}).style({width:this.tileW,height:16,fontSize:11,textColor:warmMuted})
+      ]).style({width:this.tileW,height:80})
+    ]).style({width:this.tileW,height:80}).onClick(()=>{
       if(!busy.get()) choose(1,item.mode)
     })
   }
@@ -570,8 +572,7 @@ class Phone extends UIScene {
       if(rect) drawCountPill(canvas,rect,n,context)
     }}).style({width:this.pillW,height:36}).onClick(()=>{
       if(busy.get()) return
-      const max=tray.sides===6?6:tray.sides==='6n'?3:0
-      if(n<=max) choose(n)
+      if(tray.sides===6 && n<=6) choose(n)
     })
   }
   private settingsCard():UI {

@@ -381,33 +381,20 @@ export class PickerState {
   constructor(readonly mode:Mode, readonly count:number, readonly disabled:boolean) {}
 }
 
-// Graphical dice tile for the phone-side 2×4 shape selector.
-export function drawDiceTile(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},mode:Mode,tag:string,s:Readonly<PickerState>) {
+// Card frame for the phone-side 2×4 graphical dice selector (icon rendered via Image).
+export function drawDiceTile(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},mode:Mode,s:Readonly<PickerState>) {
   const active=s.mode===mode
   const bg=active?0x262119:0x1a1a20
-  const gold=0xe6c98f, muted=s.disabled?0x464440:0x7e7b74
   canvas.drawRect({style:'fill',color:bg},rect.x,rect.y,rect.width,rect.height,16)
   if(active) {
-    canvas.drawRect({style:'stroke',color:gold,strokeWidth:1.8},
+    canvas.drawRect({style:'stroke',color:0xe6c98f,strokeWidth:1.8},
       rect.x+1,rect.y+1,rect.width-2,rect.height-2,15)
-  }
-  const cx=rect.x+rect.width/2, cy=rect.y+rect.height*0.44
-  const r=Math.min(rect.width,rect.height)*0.27
-  const color=active?gold:muted
-  if(mode===6) {
-    const half=r*0.86
-    canvas.drawRect({style:'fill',color},cx-half,cy-half,2*half,2*half,Math.max(4,Math.round(half*0.3)))
-    const dot={style:'fill' as const,color:bg}
-    const dotR=Math.max(1.5,half*0.18)
-    for(const [a,b] of pips[4]) canvas.drawCircle(dot,cx+a*half*0.52,cy+b*half*0.52,dotR)
-  } else {
-    drawPolyIcon(canvas,mode,tag,cx,cy,r,color,active?2.1:1.7)
   }
 }
 
-// Graphical count pill (1–6) for the phone-side dice count row.
+// Graphical count pill (1–6) for the phone-side dice count row (pipped D6 only).
 export function drawCountPill(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},n:number,s:Readonly<PickerState>) {
-  const max=s.mode===6?6:s.mode==='6n'?3:0
+  const max=s.mode===6?6:0
   const allowed=n<=max && !s.disabled
   const active=allowed && s.count===n
   const bg=active?0xe6c98f:allowed?0x1b1b22:0x141419

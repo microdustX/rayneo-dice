@@ -47,7 +47,7 @@ async function host(deny=false,coordinateFrame='device',store=new Map(),draw=ran
     UIScene:class {constructor(container){this.container=container}},
     IMUEvent:class {},TouchEvent:class {},KeyEvent:class {},
     State:noop,state:value=>({get:()=>value,set:v=>{value=v}}),
-    Dimension:{percent:x=>x},Scroll:ui,Stack:ui,Column:ui,Row:ui,Space:noop,Custom:ui,Text:ui,Button:ui,
+    Dimension:{percent:x=>x},Scroll:ui,Stack:ui,Column:ui,Row:ui,Image:ui,Space:noop,Custom:ui,Text:ui,Button:ui,
     withUIConfigure(fn,args,configure){return configure(fn(...args))}
   }
   runInNewContext(bundle,{rapp,__appRuntimeMeta:{argv:[]},console:{warn:noop}})
@@ -444,8 +444,9 @@ test('missing HUD callback times out after 320ms, without a multi-second wait',a
 })
 
 function phonePicker(h) {
-  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick) followed by 6 count pills (Custom with onClick).
-  const tiles=h.nodes.phone.filter(n=>n.gravity==='bottomCenter' && n.click)
+  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick, ordered D4, D6, D6n, D8, D10, D12, D20, D100)
+  // followed by 6 count pills (Custom with onClick).
+  const tiles=h.nodes.phone.filter(n=>n.gravity==='center' && n.click)
   const pills=h.nodes.phone.filter(n=>n.draw && n.click)
   return {tiles,pills}
 }
@@ -456,7 +457,7 @@ test('phone cycles every die, uses correct SDK ranges and draws matching results
   const {tiles}=phonePicker(h)
   const shapeText=h.nodes.phone.find(n=>n.str?.get?.()?.startsWith('骰型'))
   const hud=h.nodes.glasses.find(n=>n.bind)
-  const order=[['6n',1],[4,2],[8,3],[10,4],[12,5],[20,6],[100,7],[6,0]]
+  const order=[[4,0],['6n',2],[8,3],[10,4],[12,5],[20,6],[100,7],[6,1]]
   for(const [sides,tileIdx] of order) {
     tiles[tileIdx].click()
     assert.ok(shapeText.str.get().includes(sides==='6n'?'数字六面骰':'D'+sides))
@@ -503,30 +504,12 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
   const h=await host()
   const {tiles,pills}=phonePicker(h)
   const hud=h.nodes.glasses.find(n=>n.bind)
-  pills[2].click() // 3 dice
+  pills[2].click() // 3 pipped D6 dice
   assert.equal(hud.bind.get().dice.length,3)
-  // Numeric D6 supports 1–3 dice on phone and wireframe rendering just like polyhedra.
-  tiles[1].click()
-  pills[1].click() // 2 dice
-  assert.equal(hud.bind.get().dice.length,2)
-  h.key(22)
-  assert.ok(h.running())
-  h.step(40)
-  {
-    const context=hud.bind.get()
-    assert.equal(context.dice.length,2)
-    let lines=0, circles=0
-    const canvas={save(){},restore(){},translate(){},scale(){},
-      drawLine(p,...args){assert.ok(args.every(Number.isFinite));lines++},
-      drawCircle(){circles++}}
-    hud.draw({canvas,context,rect:{x:0,y:0,width:540,height:188}})
-    assert.equal(circles,0)
-    assert.ok(lines>0)
-  }
-  h.finish()
-  for(const [sides,tileIdx] of [[4,2],[8,3],[10,4],[12,5],[20,6],[100,7]]) {
+  // Numeric D6 and all other polyhedra are single-die only (D100 fixed at 2).
+  for(const [sides,tileIdx] of [['6n',2],[4,0],[8,3],[10,4],[12,5],[20,6],[100,7]]) {
     tiles[tileIdx].click()
-    pills[2].click() // ignored for non-D6 polyhedra
+    pills[2].click() // ignored for numeric D6 and polyhedra
     assert.equal(hud.bind.get().dice.length,sides===100?2:1)
     h.key(22)
     assert.ok(h.running())
@@ -534,7 +517,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
       h.step(40)
       const context=hud.bind.get()
       assert.equal(context.dice.length,sides===100?2:1)
-      assert.equal(context.dice[0][0].sides,sides===100?10:sides)
+      assert.equal(context.dice[0][0].sides,sides===100?10:sides==='6n'?6:sides)
       let lines=0,circles=0
       const canvas={save(){},restore(){},translate(){},scale(){},
         drawLine(p,...args){assert.ok(args.every(Number.isFinite));lines++},
@@ -551,11 +534,11 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
         }
       }
       assert.equal(lines,expected)
-      if(i<9) assert.ok(lines<=({4:22,8:32,10:44,12:56,20:76,100:104})[sides])
+      if(i<9) assert.ok(lines<=({4:22,'6n':28,8:32,10:44,12:56,20:76,100:104})[sides])
     }
     h.finish()
   }
-  tiles[0].click()
+  tiles[1].click() // back to pipped D6
   h.key(23)
   h.key(21)
   h.key(23)
@@ -598,7 +581,7 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
   const {tiles}=phonePicker(h)
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
-  for(const [tileIdx,count] of [[1,1],[2,1],[3,4],[4,5],[5,6],[6,10],[7,5]]) {
+  for(const [tileIdx,count] of [[0,1],[2,1],[3,4],[4,5],[5,6],[6,10],[7,5]]) {
     tiles[tileIdx].click()
     h.key(22)
     for(let i=0;i<34;i++) h.step(40)
