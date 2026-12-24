@@ -12,7 +12,8 @@ async function host(deny=false,coordinateFrame='device',store=new Map(),draw=ran
   const nodes={phone:[],glasses:[]}, scenes={}
   const noop=()=>{}
   const ui=(props,children)=>{
-    const node={...props,style(){return this},onClick(fn){this.click=fn;return this}}
+    const node={...props,style(){return this},onClick(fn){this.click=fn;return this},
+      alert(p){if(typeof p?.content==='function') p.content();return this}}
     nodes[scene].push(node)
     if(typeof children==='function') children()
     return node
@@ -46,7 +47,7 @@ async function host(deny=false,coordinateFrame='device',store=new Map(),draw=ran
     UIScene:class {constructor(container){this.container=container}},
     IMUEvent:class {},TouchEvent:class {},KeyEvent:class {},
     State:noop,state:value=>({get:()=>value,set:v=>{value=v}}),
-    Dimension:{percent:x=>x},Scroll:ui,Stack:ui,Column:ui,Space:noop,Custom:ui,Text:ui,Button:ui,
+    Dimension:{percent:x=>x},Scroll:ui,Stack:ui,Column:ui,Row:ui,Space:noop,Custom:ui,Text:ui,Button:ui,
     withUIConfigure(fn,args,configure){return configure(fn(...args))}
   }
   runInNewContext(bundle,{rapp,__appRuntimeMeta:{argv:[]},console:{warn:noop}})
@@ -116,7 +117,7 @@ test('rolling cube projects solid shaded faces with dark pips on both displays',
       rotate(a){assert.ok(Number.isFinite(a))},
       scale(a,b){assert.ok(a>0 && b>0)},
       drawRect(p){assert.equal(p.style,'fill');colors.add(p.color)},
-      drawCircle(p){assert.ok(p.color===0 || p.color===0x101b29); dots++}
+      drawCircle(p){assert.ok(p.color===0 || p.color===0x16161b); dots++}
     }
     board.draw({canvas,rect:{x:0,y:0,width:540,height:220},
       context:new (board.bind.get().constructor)([{x:270,y:110,orientation:[0.25,0.5,0,Math.sqrt(0.6875)]}])})
@@ -442,14 +443,23 @@ test('missing HUD callback times out after 320ms, without a multi-second wait',a
   assert.ok(!h.running())
 })
 
+function phonePicker(h) {
+  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick) followed by 6 count pills (Custom with onClick).
+  const tiles=h.nodes.phone.filter(n=>n.gravity==='bottomCenter' && n.click)
+  const pills=h.nodes.phone.filter(n=>n.draw && n.click)
+  return {tiles,pills}
+}
+
 test('phone cycles every die, uses correct SDK ranges and draws matching results',async()=>{
   const calls=[]
   const h=await host(false,'device',new Map(),(lo,hi)=>{calls.push([lo,hi]);return hi-1})
-  const button=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
+  const {tiles}=phonePicker(h)
+  const shapeText=h.nodes.phone.find(n=>n.str?.get?.()?.startsWith('骰型'))
   const hud=h.nodes.glasses.find(n=>n.bind)
-  for(const sides of ['6n',4,8,10,12,20,100,6]) {
-    button.click()
-    assert.ok(button.label.get().includes(sides==='6n'?'数字六面骰':'D'+sides))
+  const order=[['6n',1],[4,2],[8,3],[10,4],[12,5],[20,6],[100,7],[6,0]]
+  for(const [sides,tileIdx] of order) {
+    tiles[tileIdx].click()
+    assert.ok(shapeText.str.get().includes(sides==='6n'?'数字六面骰':'D'+sides))
     h.key(22)
     h.finish()
     if(sides===100) {
@@ -491,16 +501,13 @@ function fastStrokeCount(text) {
 
 test('polyhedra lock both count controls and roll with untransformed edges',async()=>{
   const h=await host()
-  const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
-  const count=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰子数量'))
+  const {tiles,pills}=phonePicker(h)
   const hud=h.nodes.glasses.find(n=>n.bind)
-  count.click()
-  count.click()
+  pills[2].click() // 3 dice
   assert.equal(hud.bind.get().dice.length,3)
   // Numeric D6 supports 1–3 dice on phone and wireframe rendering just like polyhedra.
-  shape.click()
-  assert.ok(!count.disabled.get())
-  count.click()
+  tiles[1].click()
+  pills[1].click() // 2 dice
   assert.equal(hud.bind.get().dice.length,2)
   h.key(22)
   assert.ok(h.running())
@@ -517,10 +524,10 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
     assert.ok(lines>0)
   }
   h.finish()
-  for(const sides of [4,8,10,12,20,100]) {
-    shape.click()
-    assert.ok(count.disabled.get())
-    count.click()
+  for(const [sides,tileIdx] of [[4,2],[8,3],[10,4],[12,5],[20,6],[100,7]]) {
+    tiles[tileIdx].click()
+    pills[2].click() // ignored for non-D6 polyhedra
+    assert.equal(hud.bind.get().dice.length,sides===100?2:1)
     h.key(22)
     assert.ok(h.running())
     for(let i=0;i<15;i++) {
@@ -547,10 +554,8 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
       if(i<9) assert.ok(lines<=({4:22,8:32,10:44,12:56,20:76,100:104})[sides])
     }
     h.finish()
-    assert.ok(count.disabled.get())
   }
-  shape.click()
-  assert.ok(!count.disabled.get())
+  tiles[0].click()
   h.key(23)
   h.key(21)
   h.key(23)
@@ -560,8 +565,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
 test('front numerals stay upright, separated and inside the D20 face',async()=>{
   let value=1
   const h=await host(false,'device',new Map(),()=>value)
-  const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
-  for(let i=0;i<6;i++) shape.click()
+  phonePicker(h).tiles[6].click() // D20
   const hud=h.nodes.glasses.find(n=>n.bind)
   for(;value<=20;value++) {
     h.key(22)
@@ -591,11 +595,11 @@ test('front numerals stay upright, separated and inside the D20 face',async()=>{
 
 test('all visible labels use full strokes on the final frame before HUD acknowledgement',async()=>{
   const h=await host(false,'device',new Map(),()=>1)
-  const shape=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰型'))
+  const {tiles}=phonePicker(h)
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
-  for(const count of [1,1,4,5,6,10,5]) {
-    shape.click()
+  for(const [tileIdx,count] of [[1,1],[2,1],[3,4],[4,5],[5,6],[6,10],[7,5]]) {
+    tiles[tileIdx].click()
     h.key(22)
     for(let i=0;i<34;i++) h.step(40)
     assert.ok(h.running())
@@ -615,11 +619,11 @@ test('full glyph preference applies mid-roll, during braking and after restart',
   const store=new Map()
   async function setup(){
     const h=await host(false,'device',store)
-    const button=prefix=>h.nodes.phone.find(n=>n.label?.get?.()?.startsWith(prefix))
-    for(let i=0;i<6;i++) button('骰型').click()
+    phonePicker(h).tiles[6].click() // D20
     const phone=h.nodes.phone.find(n=>n.bind)
     const hud=h.nodes.glasses.find(n=>n.bind)
-    return {h,toggle:button('完整字形'),phone,hud}
+    const toggle=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('完整字形'))
+    return {h,toggle,phone,hud}
   }
   const totalStrokes=board=>board.bind.get().dice[0].reduce((n,f)=>n+f.label.length/4,0)
   const {h,toggle,phone}=await setup()
@@ -654,8 +658,7 @@ test('small host timing jitter does not cost an entire HUD tick',async()=>{
   for(const count of [1,2,3]) {
     const h=await host()
     const hud=h.nodes.glasses.find(n=>n.bind)
-    const change=h.nodes.phone.find(n=>n.label?.get?.()?.startsWith('骰子数量'))
-    for(let i=1;i<count;i++) change.click()
+    phonePicker(h).pills[count-1].click()
     h.key(22)
     const ticks=[]
     let previous=hud.bind.get()

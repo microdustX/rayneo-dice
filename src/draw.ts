@@ -93,7 +93,7 @@ export function project(f:Pose,alwaysFull=false) {
     const shade=(c:number)=>Math.round(c*light)
     const color=(rgb:number)=>(shade(rgb>>16)<<16)|(shade((rgb>>8)&255)<<8)|shade(rgb&255)
     faces.push({index,sides,extent,x:r1(x),y:r1(y),sign,axis,nz:r3(nz),rotation,
-      round:r1(5+7*nz**6),hud:color(0x83ff99),phone:color(0xabf9cd)})
+      round:r1(5+7*nz**6),hud:color(0x83ff99),phone:color(0xe6c98f)})
   }
   return faces
 }
@@ -131,22 +131,22 @@ export function draw(canvas:Canvas,frame:Readonly<Frame>,glasses:boolean) {
     drawMenu(canvas,frame.selection,frame.menuPos)
     return
   }
-  if(!glasses) edges(canvas,0x477465)
-  const dot={style:'fill' as const,color:glasses?0x000000:0x101b29}
+  if(!glasses) edges(canvas,0x3a3429)
+  const dot={style:'fill' as const,color:glasses?0x000000:0x16161b}
   for(const faces of frame.dice) {
     const lead=faces[0]
     if(!lead) continue
     if(lead.edges) {
-      const bright=glasses?0x98ffae:0xabf9cd
+      const bright=glasses?0x98ffae:0xe6c98f
       const leadStroke={color:bright,strokeWidth:3}
-      const sideStroke={color:0x53b575,strokeWidth:2}
+      const sideStroke={color:glasses?0x53b575:0x6f634c,strokeWidth:2}
       for(const f of faces) {
         if(!f.edges) continue
         const stroke=f===lead?leadStroke:sideStroke
         for(let i=0;i<f.edges.length;i+=4)
           canvas.drawLine(stroke,f.edges[i],f.edges[i+1],f.edges[i+2],f.edges[i+3])
         if(!f.label.length) continue
-        const ink={color:f===lead?bright:0x63be80,strokeCap:'round' as const,strokeWidth:f.lw}
+        const ink={color:f===lead?bright:glasses?0x63be80:0x8e7e60,strokeCap:'round' as const,strokeWidth:f.lw}
         for(let i=0;i<f.label.length;i+=4)
           canvas.drawLine(ink,f.label[i],f.label[i+1],f.label[i+2],f.label[i+3])
       }
@@ -374,4 +374,53 @@ function drawMenu(canvas:Canvas,selection:number,pos:number) {
   canvas.drawRect({style:'fill',color:0x2a5c3b},trackX,172,trackW,4,2)
   const thumbX=trackX+(trackW-thumbW)*(pos/(menuItems.length-1))
   canvas.drawRect({style:'fill',color:bright},thumbX,171,thumbW,6,3)
+}
+
+@State
+export class PickerState {
+  constructor(readonly mode:Mode, readonly count:number, readonly disabled:boolean) {}
+}
+
+// Graphical dice tile for the phone-side 2×4 shape selector.
+export function drawDiceTile(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},mode:Mode,tag:string,s:Readonly<PickerState>) {
+  const active=s.mode===mode
+  const bg=active?0x262119:0x1a1a20
+  const gold=0xe6c98f, muted=s.disabled?0x464440:0x7e7b74
+  canvas.drawRect({style:'fill',color:bg},rect.x,rect.y,rect.width,rect.height,16)
+  if(active) {
+    canvas.drawRect({style:'stroke',color:gold,strokeWidth:1.8},
+      rect.x+1,rect.y+1,rect.width-2,rect.height-2,15)
+  }
+  const cx=rect.x+rect.width/2, cy=rect.y+rect.height*0.44
+  const r=Math.min(rect.width,rect.height)*0.27
+  const color=active?gold:muted
+  if(mode===6) {
+    const half=r*0.86
+    canvas.drawRect({style:'fill',color},cx-half,cy-half,2*half,2*half,Math.max(4,Math.round(half*0.3)))
+    const dot={style:'fill' as const,color:bg}
+    const dotR=Math.max(1.5,half*0.18)
+    for(const [a,b] of pips[4]) canvas.drawCircle(dot,cx+a*half*0.52,cy+b*half*0.52,dotR)
+  } else {
+    drawPolyIcon(canvas,mode,tag,cx,cy,r,color,active?2.1:1.7)
+  }
+}
+
+// Graphical count pill (1–6) for the phone-side dice count row.
+export function drawCountPill(canvas:Canvas,rect:{x:number,y:number,width:number,height:number},n:number,s:Readonly<PickerState>) {
+  const max=s.mode===6?6:s.mode==='6n'?3:0
+  const allowed=n<=max && !s.disabled
+  const active=allowed && s.count===n
+  const bg=active?0xe6c98f:allowed?0x1b1b22:0x141419
+  const fg=active?0x121215:allowed?0xc5c0b6:0x3e3d3a
+  canvas.drawRect({style:'fill',color:bg},rect.x,rect.y,rect.width,rect.height,11)
+  const paths=fullLabels[String(n)]
+  if(!paths) return
+  const cx=rect.x+rect.width/2, cy=rect.y+rect.height/2
+  const size=Math.min(rect.width,rect.height)*0.56
+  const ink={color:fg,strokeCap:'round' as const,strokeWidth:active?2.2:1.7}
+  for(const path of paths) {
+    for(let i=1;i<path.length;i++) {
+      canvas.drawLine(ink,cx+path[i-1].x*size,cy+path[i-1].y*size,cx+path[i].x*size,cy+path[i].y*size)
+    }
+  }
 }

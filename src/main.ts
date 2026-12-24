@@ -1,9 +1,9 @@
-import {appContext,crypto,Button,Column,Custom,Dimension,IMUEvent,KeyEvent,Scroll,Space,Stack,
+import {appContext,crypto,Button,Column,Custom,Dimension,IMUEvent,KeyEvent,Row,Scroll,Space,Stack,
   Text,TouchEvent,UIScene,sensors,storage,state,type State,type IMULease,type InputEvent,type Size,type UI} from 'rapp'
 import {Calibration,mapped,validAxes,type Axes} from './direction'
 import {Tray,Gesture,thresholds} from './physics'
 import type {Mode} from './cube'
-import {corners,draw,Frame,menuItems} from './draw'
+import {corners,draw,drawCountPill,drawDiceTile,Frame,menuItems,PickerState} from './draw'
 
 const isSix=(sides:Mode)=>sides===6 || sides==='6n'
 function createTray(size:number,sides:Mode=6) {
@@ -42,9 +42,15 @@ const angleLabel=()=>'起投角度 · 左右 '+gesture.degrees+'° / 上下 '+ge
 const status=state('正在连接眼镜…'), sensitivity=state(angleLabel())
 const history=state('最近点数'), busy=state(false)
 const countDisabled=state(false)
+const picker=state(new PickerState(6,1,false))
+const settingsOpen=state(false)
+function syncPicker() {
+  picker.set(new PickerState(tray.sides,tray.dice.length,busy.get()))
+}
 function setBusy(value:boolean) {
   busy.set(value)
   countDisabled.set(value || !isSix(tray.sides))
+  syncPicker()
 }
 const recent:number[]=[]
 let timer:ReturnType<typeof setInterval>|undefined
@@ -119,6 +125,7 @@ function choose(size:number,sides:Mode=tray.sides) {
     countDisabled.set(busy.get() || !multi)
     modeLabel.set(sides===100?'百分骰  ·  十位 + 个位':!multi?'骰子数量  ·  仅单颗':'骰子数量  ·  '+size+' 颗')
   }
+  syncPicker()
   edgeOpacity.set(1)
   const pose=snapshot()
   frame.set(pose)
@@ -280,7 +287,9 @@ function roll() {
   if(tray.launch()) animate()
 }
 
-const full=Dimension.percent(1), mint=0xabf9cd, night=0x101b29
+const full=Dimension.percent(1), gold=0xe6c98f, obsidian=0x111114, stageBg=0x16161b
+const surfaceBg=0x1b1b22, surfaceFocus=0x262420, surfaceDim=0x15151a
+const ivory=0xf6f4ef, warmMuted=0x8f8b82
 function board(glasses:boolean,width:number|State<number>,height:number|State<number>) {
   return Custom({bind:glasses?frame:phoneFrame,draw:({canvas,context,rect})=>{
     if(!rect) return
@@ -304,7 +313,7 @@ function board(glasses:boolean,width:number|State<number>,height:number|State<nu
         })
       }
     }
-  }}).style({width,height,background:glasses?0x000000:night,borderRadius:glasses?0:18})
+  }}).style({width,height,background:glasses?0x000000:stageBg,borderRadius:glasses?0:24})
 }
 
 class Glasses extends UIScene {
@@ -508,9 +517,23 @@ async function connect() {
   } finally { connecting=false }
 }
 
+const phoneTiles:readonly {mode:Mode,tag:string,label:string}[]=[
+  {mode:6,tag:'6',label:'D6'},
+  {mode:'6n',tag:'6',label:'D6 数'},
+  {mode:4,tag:'4',label:'D4'},
+  {mode:8,tag:'8',label:'D8'},
+  {mode:10,tag:'10',label:'D10'},
+  {mode:12,tag:'12',label:'D12'},
+  {mode:20,tag:'20',label:'D20'},
+  {mode:100,tag:'00',label:'D100'}
+]
+
 class Phone extends UIScene {
   private w=state(320)
-  private h=state(150)
+  private h=state(160)
+  private tileW=state(74)
+  private pillW=state(46)
+  private halfW=state(140)
   protected override onCreate() {
     const sync=(visible:boolean)=>{
       const was=phoneVisible
@@ -525,49 +548,141 @@ class Phone extends UIScene {
   }
   protected override onResize(s:Size) {
     super.onResize(s)
-    const width=Math.max(1,Math.min(520,s.width-40))
+    const width=Math.max(1,Math.min(520,s.width-36))
     this.w.set(width)
-    this.h.set(Math.round(width*220/540))
+    this.h.set(Math.round(width*248/540))
+    this.tileW.set(Math.max(56,Math.floor((width-24)/4)))
+    this.pillW.set(Math.max(36,Math.floor((width-40)/6)))
+    this.halfW.set(Math.max(100,Math.floor((width-48)/2)))
   }
-  protected override buildContent():UI {
-    const secondary={width:full,height:48,borderRadius:14,fontSize:16,textColor:mint,
-      background:{normal:0x1c3540,focused:0x284f54,disabled:0x192733}}
-    return Scroll({},[Column({align:'center'},[
-      Space(26),Text({str:'随动骰子'}).style({fontSize:25,textColor:mint}),
-      Space(12),Text({str:status}).style({fontSize:14,textColor:0xbad1d6}),
-      Space(22),board(false,this.w,this.h),Space(18),
-      Text({str:result}).style({fontSize:30,textColor:0xffffff}),
-      Space(6),Text({str:lastDirection}).style({fontSize:16,textColor:mint}),
-      Space(12),Text({str:history}).style({fontSize:15,textColor:0xbad1d6}),Space(24),
-      Button({label:rollLabel,disabled:busy}).style({...secondary,height:56,fontSize:20,
-        textColor:night,background:{normal:mint,focused:0xd8ffeb,disabled:0x719288}}).onClick(roll),
-      Space(12),Button({label:shapeLabel,disabled:busy}).style(secondary).onClick(()=>{
-        choose(1,shapes[(shapes.indexOf(tray.sides)+1)%shapes.length])
-      }),
-      Space(12),Button({label:modeLabel,disabled:countDisabled}).style(secondary).onClick(()=>{
-        const maxCount=tray.sides===6?6:3
-        choose(tray.dice.length%maxCount+1)
-      }),
-      Space(12),Button({label:glyphLabel}).style(secondary).onClick(()=>{
+  private diceTile(item:{mode:Mode,tag:string,label:string}):UI {
+    return Stack({gravity:'bottomCenter'},[
+      Custom({bind:picker,draw:({canvas,context,rect})=>{
+        if(rect) drawDiceTile(canvas,rect,item.mode,item.tag,context)
+      }}).style({width:this.tileW,height:72}),
+      Text({str:item.label,gravity:'center'}).style({width:this.tileW,height:20,fontSize:11,textColor:warmMuted})
+    ]).style({width:this.tileW,height:72}).onClick(()=>{
+      if(!busy.get()) choose(1,item.mode)
+    })
+  }
+  private countPill(n:number):UI {
+    return Custom({bind:picker,draw:({canvas,context,rect})=>{
+      if(rect) drawCountPill(canvas,rect,n,context)
+    }}).style({width:this.pillW,height:36}).onClick(()=>{
+      if(busy.get()) return
+      const max=tray.sides===6?6:tray.sides==='6n'?3:0
+      if(n<=max) choose(n)
+    })
+  }
+  private settingsCard():UI {
+    const settingBtn={width:full,height:46,borderRadius:14,fontSize:15,textColor:ivory,
+      background:{normal:surfaceBg,focused:surfaceFocus,disabled:surfaceDim}}
+    const halfBtn={width:this.halfW,height:44,borderRadius:13,fontSize:14,textColor:ivory,
+      background:{normal:surfaceBg,focused:surfaceFocus,disabled:surfaceDim}}
+    return Column({align:'center'},[
+      Row({align:'center',justify:'between'},[
+        Text({str:'头动与显示设置'}).style({fontSize:17,textColor:ivory}),
+        Button({label:'完成'}).style({width:64,height:32,borderRadius:16,fontSize:13,textColor:obsidian,
+          background:{normal:gold,focused:0xf2ddb0,disabled:0x6e624a}}).onClick(()=>settingsOpen.set(false))
+      ]).style({width:full}),
+      Space(8),
+      Text({str:status}).style({width:full,fontSize:12,textColor:gold}),
+      Space(14),
+      Button({label:glyphLabel}).style(settingBtn).onClick(()=>{
         glyphChanged=true
         setGlyphMode(!alwaysFull)
         void storage.set(glyphKey,alwaysFull).catch(()=>status.set('字形设置仅本次生效'))
       }),
-      Space(12),Button({label:calibrationLabel}).style(secondary).onClick(()=>{
+      Space(10),
+      Button({label:calibrationLabel}).style({...settingBtn,textColor:gold}).onClick(()=>{
+        settingsOpen.set(false)
         if(active) active.calibrate()
         else status.set('请先连接眼镜并开启头动')
       }),
-      Space(12),Button({label:horizontalLabel,disabled:busy}).style(secondary).onClick(()=>active?.flip(true)),
-      Space(12),Button({label:verticalLabel,disabled:busy}).style(secondary).onClick(()=>active?.flip(false)),
-      Space(12),Button({label:sensitivity}).style(secondary).onClick(()=>{
+      Space(10),
+      Row({align:'center',justify:'between'},[
+        Button({label:horizontalLabel,disabled:busy}).style(halfBtn).onClick(()=>active?.flip(true)),
+        Button({label:verticalLabel,disabled:busy}).style(halfBtn).onClick(()=>active?.flip(false))
+      ]).style({width:full}),
+      Space(10),
+      Button({label:sensitivity}).style(settingBtn).onClick(()=>{
         gesture.degrees=thresholds[(thresholds.indexOf(gesture.degrees)+1)%thresholds.length]
         gesture.reset()
         sensitivity.set(angleLabel())
-      }),Space(12),Button({label:'连接眼镜 / 重试头动'}).style(secondary).onClick(()=>void connect()),
-      Space(20),Text({str:'先校准头动方向。若实际起投方向相反，可分别点击左右或上下方向反转。镜腿滑动或转头投骰。任意骰型下轻点镜腿均可打开轮盘菜单并定位到当前骰子：向左滑选择 2–6 颗普通六面骰，向右滑选择数字 D4 至 D100，再次轻点确认。持续晃动时骰子会一直滚，停下后结算。'})
-        .style({width:full,fontSize:15,textColor:0xbad1d6}),Space(30)
-    ]).style({width:full,padding:{left:20,right:20,top:0,bottom:0}})])
-      .style({width:full,height:full,background:0x09131f})
+      }),
+      Space(10),
+      Button({label:'连接眼镜 / 重试头动'}).style(settingBtn).onClick(()=>void connect()),
+      Space(12),
+      Text({str:'完整字形默认减速时显示以保证流畅。镜腿滑动可投骰，轻点可打开眼镜端轮盘菜单。'})
+        .style({width:full,fontSize:12,textColor:warmMuted})
+    ]).style({width:full,padding:{left:18,right:18,top:18,bottom:18},background:0x15151a,borderRadius:22})
+  }
+  protected override buildContent():UI {
+    return Scroll({},[Column({align:'center'},[
+      Space(16),
+      // Clean top bar: title + connection status on left, compact Settings button on top-right
+      Row({align:'center',justify:'between'},[
+        Column({align:'start'},[
+          Text({str:'随动骰子'}).style({fontSize:22,textColor:ivory}),
+          Space(2),
+          Text({str:status}).style({fontSize:12,textColor:warmMuted})
+        ]),
+        Button({label:'设置'}).style({width:66,height:34,borderRadius:17,fontSize:13,textColor:gold,
+          background:{normal:surfaceBg,focused:surfaceFocus,disabled:surfaceDim}})
+          .onClick(()=>settingsOpen.set(true))
+          .alert({
+            bind:settingsOpen,
+            content:this.settingsCard(),
+            dismissOnOutside:true,
+            inset:18,
+            maskColor:0xc409090c,
+            transition:{enter:{type:'fade',duration:150},exit:{type:'fade',duration:110}}
+          })
+      ]).style({width:this.w}),
+      Space(18),
+      // Hero Champagne Gold Dice Stage
+      board(false,this.w,this.h),
+      Space(16),
+      // Prominent result & subtle history
+      Text({str:result}).style({fontSize:32,textColor:ivory}),
+      Space(4),
+      Text({str:lastDirection}).style({fontSize:13,textColor:gold}),
+      Space(6),
+      Text({str:history}).style({fontSize:13,textColor:warmMuted}),
+      Space(20),
+      // Graphical 2×4 Dice Type Picker
+      Row({align:'center',justify:'between'},[
+        Text({str:'选择骰型'}).style({fontSize:12,textColor:warmMuted}),
+        Text({str:shapeLabel}).style({fontSize:12,textColor:gold})
+      ]).style({width:this.w}),
+      Space(10),
+      Row({align:'center',justify:'between'},[
+        this.diceTile(phoneTiles[0]),this.diceTile(phoneTiles[1]),
+        this.diceTile(phoneTiles[2]),this.diceTile(phoneTiles[3])
+      ]).style({width:this.w}),
+      Space(8),
+      Row({align:'center',justify:'between'},[
+        this.diceTile(phoneTiles[4]),this.diceTile(phoneTiles[5]),
+        this.diceTile(phoneTiles[6]),this.diceTile(phoneTiles[7])
+      ]).style({width:this.w}),
+      Space(14),
+      // Compact 1–6 Dice Count Pills
+      Row({align:'center',justify:'between'},[
+        Text({str:'骰子颗数'}).style({fontSize:12,textColor:warmMuted}),
+        Text({str:modeLabel}).style({fontSize:12,textColor:warmMuted})
+      ]).style({width:this.w}),
+      Space(8),
+      Row({align:'center',justify:'between'},[
+        this.countPill(1),this.countPill(2),this.countPill(3),
+        this.countPill(4),this.countPill(5),this.countPill(6)
+      ]).style({width:this.w}),
+      Space(20),
+      // Primary Champagne Gold CTA
+      Button({label:rollLabel,disabled:busy}).style({width:this.w,height:54,borderRadius:18,fontSize:19,
+        textColor:obsidian,background:{normal:gold,focused:0xf2ddb0,disabled:0x574e3d}}).onClick(roll),
+      Space(24)
+    ]).style({width:full,padding:{left:18,right:18,top:0,bottom:0}})])
+      .style({width:full,height:full,background:obsidian})
   }
 }
 
