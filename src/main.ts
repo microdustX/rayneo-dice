@@ -704,7 +704,7 @@ class Phone extends UIScene {
       // Clean top bar: title + connection status on left, compact Settings button on top-right
       Row({align:'center',justify:'between'},[
         Column({align:'start'},[
-          Text({str:'摇头骰子'}).style({fontSize:22,textColor:ivory}),
+          Text({str:'随动掷骰子'}).style({fontSize:22,textColor:ivory}),
           Space(2),
           Text({str:status}).style({fontSize:12,textColor:warmMuted})
         ]),
