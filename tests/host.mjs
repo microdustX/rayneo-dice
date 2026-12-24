@@ -101,7 +101,7 @@ test('packaged app: tap, gesture, synchronized results and foreground leases',as
 
 test('packaged app: phone roll works without IMU permission',async()=>{
   const h=await host(true)
-  h.nodes.phone.find(n=>n.label?.get?.()==='投骰子').click()
+  phoneRoll(h).click()
   h.finish()
   assert.ok(h.nodes.phone.some(n=>n.str?.get?.()?.startsWith('第 1 次')))
 })
@@ -134,11 +134,11 @@ for(const size of [2,3,6]) test('menu blocks motion, selects '+size+' dice via l
   const right=()=>h.key(22)
   const labels=()=>h.nodes.glasses.filter(n=>n.str).map(n=>n.str.get())
   tap()
-  assert.match(labels().at(-1),/^六面骰 · 1 颗/)
+  assert.match(labels().at(-1),/^普通骰 · 1 颗/)
   for(let i=0;i<45;i++) h.gyro(1,i,i<22?0:1)
   assert.ok(!h.running())
   for(let i=1;i<size;i++) left()
-  assert.ok(labels().at(-1).startsWith('六面骰 · '+size+' 颗'))
+  assert.ok(labels().at(-1).startsWith('普通骰 · '+size+' 颗'))
   h.key(23)
   const frame=h.nodes.glasses.find(n=>n.draw).bind
   assert.equal(frame.get().dice.length,size)
@@ -246,7 +246,7 @@ test('carousel menu opens at current polyhedron and navigates right from D4 to D
   // Open at default (D6 × 1, index 5) and swipe right 6 times to D20 (index 11, selection 12)
   h.key(23)
   for(let i=0;i<6;i++) h.key(22)
-  assert.match(caption(),/^数字二十面骰 D20/)
+  assert.match(caption(),/^二十面骰 D20/)
   h.key(23) // confirm D20
   assert.equal(view().selection,0)
   assert.equal(view().dice[0][0].sides,20)
@@ -323,7 +323,7 @@ test('delayed HUD: manual repeats are ignored, motion resumes twice and scores o
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
   const text=()=>h.nodes.phone.map(n=>n.str?.get?.())
-  const launch=h.nodes.phone.find(n=>n.label?.get?.()==='投骰子')
+  const launch=phoneRoll(h)
   let i=0
   launch.click()
   for(let round=0;round<2;round++) {
@@ -346,7 +346,6 @@ test('delayed HUD: manual repeats are ignored, motion resumes twice and scores o
   }
   h.finish()
   assert.ok(text().some(s=>s?.startsWith('第 1 次')))
-  assert.equal(launch.disabled.get(),false)
 })
 
 test('hiding the HUD during a provisional result releases the phone',async()=>{
@@ -357,7 +356,7 @@ test('hiding the HUD during a provisional result releases the phone',async()=>{
   h.visibility(false)
   h.step(40)
   assert.ok(!h.running())
-  h.nodes.phone.find(n=>n.label?.get?.()==='投骰子').click()
+  phoneRoll(h).click()
   for(let n=0;n<36 && h.running();n++) h.step(40)
   assert.ok(!h.running())
   assert.ok(h.nodes.phone.some(n=>n.str?.get?.()?.startsWith('第 2 次')))
@@ -444,23 +443,28 @@ test('missing HUD callback times out after 320ms, without a multi-second wait',a
 })
 
 function phonePicker(h) {
-  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick, ordered D4, D6, D6n, D8, D10, D12, D20, D100)
+  // In Phone.buildContent(): 8 graphical dice tiles (Stack with onClick, ordered 普通骰, D4, D6, D8, D10, D12, D20, D100)
   // followed by 6 count pills (Custom with onClick).
-  const tiles=h.nodes.phone.filter(n=>n.gravity==='center' && n.click)
+  const stacks=h.nodes.phone.filter(n=>n.gravity==='center' && n.click)
+  // stacks[0] is '完成' inside settingsCard, stacks[1..8] are the 8 dice tiles, stacks[9] is '投骰子'.
+  const tiles=stacks.slice(1,9)
   const pills=h.nodes.phone.filter(n=>n.draw && n.click)
   return {tiles,pills}
+}
+function phoneRoll(h) {
+  return h.nodes.phone.filter(n=>n.gravity==='center' && n.click).at(-1)
 }
 
 test('phone cycles every die, uses correct SDK ranges and draws matching results',async()=>{
   const calls=[]
   const h=await host(false,'device',new Map(),(lo,hi)=>{calls.push([lo,hi]);return hi-1})
   const {tiles}=phonePicker(h)
-  const shapeText=h.nodes.phone.find(n=>n.str?.get?.()?.startsWith('骰型'))
+  const shapeText=h.nodes.phone.find(n=>n.str?.get?.()==='普通骰')
   const hud=h.nodes.glasses.find(n=>n.bind)
-  const order=[[4,0],['6n',2],[8,3],[10,4],[12,5],[20,6],[100,7],[6,1]]
+  const order=[[4,1],['6n',2],[8,3],[10,4],[12,5],[20,6],[100,7],[6,0]]
   for(const [sides,tileIdx] of order) {
     tiles[tileIdx].click()
-    assert.ok(shapeText.str.get().includes(sides==='6n'?'数字六面骰':'D'+sides))
+    assert.ok(shapeText.str.get().includes(sides===6?'普通骰':sides==='6n'?'D6 六面骰':'D'+sides))
     h.key(22)
     h.finish()
     if(sides===100) {
@@ -507,7 +511,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
   pills[2].click() // 3 pipped D6 dice
   assert.equal(hud.bind.get().dice.length,3)
   // Numeric D6 and all other polyhedra are single-die only (D100 fixed at 2).
-  for(const [sides,tileIdx] of [['6n',2],[4,0],[8,3],[10,4],[12,5],[20,6],[100,7]]) {
+  for(const [sides,tileIdx] of [['6n',2],[4,1],[8,3],[10,4],[12,5],[20,6],[100,7]]) {
     tiles[tileIdx].click()
     pills[2].click() // ignored for numeric D6 and polyhedra
     assert.equal(hud.bind.get().dice.length,sides===100?2:1)
@@ -538,7 +542,7 @@ test('polyhedra lock both count controls and roll with untransformed edges',asyn
     }
     h.finish()
   }
-  tiles[1].click() // back to pipped D6
+  tiles[0].click() // back to 普通骰
   h.key(23)
   h.key(21)
   h.key(23)
@@ -581,7 +585,7 @@ test('all visible labels use full strokes on the final frame before HUD acknowle
   const {tiles}=phonePicker(h)
   const hud=h.nodes.glasses.find(n=>n.bind)
   const phone=h.nodes.phone.find(n=>n.bind)
-  for(const [tileIdx,count] of [[0,1],[2,1],[3,4],[4,5],[5,6],[6,10],[7,5]]) {
+  for(const [tileIdx,count] of [[1,1],[2,1],[3,4],[4,5],[5,6],[6,10],[7,5]]) {
     tiles[tileIdx].click()
     h.key(22)
     for(let i=0;i<34;i++) h.step(40)
@@ -726,6 +730,31 @@ test('delayed HUD draw callback catches up immediately without waiting for next 
   await flush()
   assert.notEqual(hud.bind.get(),first)
   h.finish()
+})
+
+test('switching dice preserves each die type last stopped pose and history',async()=>{
+  let nextVal=18
+  const h=await host(false,'device',new Map(),()=>nextVal)
+  const {tiles}=phonePicker(h)
+  const hud=h.nodes.glasses.find(n=>n.bind)
+  const caption=()=>h.nodes.glasses.filter(n=>n.str).at(-1).str.get()
+  // Roll D20 -> 18
+  tiles[6].click()
+  h.key(22)
+  h.finish()
+  assert.equal(caption(),'18 点')
+  const d20Pose=hud.bind.get().dice
+  // Switch to 普通骰 and roll -> 5
+  nextVal=5
+  tiles[0].click()
+  h.key(22)
+  h.finish()
+  assert.equal(caption(),'5 点')
+  // Switch back to D20 -> immediately restores 18 and its stopped pose
+  tiles[6].click()
+  assert.equal(caption(),'18 点')
+  assert.deepEqual(hud.bind.get().dice,d20Pose)
+  assert.ok(h.nodes.phone.some(n=>n.str?.get?.()==='最近点数    18'))
 })
 
 test('a touch begun during rolling cannot trigger another roll on release',async()=>{

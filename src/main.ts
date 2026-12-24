@@ -37,11 +37,12 @@ function stopMenuFeedback() {
   menuTimer=undefined
 }
 const initial=snapshot(), edgeOpacity=state(1)
-const frame=state(initial), phoneFrame=state(initial), result=state('准备投骰'), caption=state('D6  ·  滑动投骰  ·  轻点菜单')
+const frame=state(initial), phoneFrame=state(initial), result=state('准备投骰'), caption=state('普通骰  ·  滑动投骰  ·  轻点菜单')
 const angleLabel=()=>'起投角度 · 左右 '+gesture.degrees+'° / 上下 '+gesture.verticalDegrees+'°'
 const status=state('正在连接眼镜…'), sensitivity=state(angleLabel())
 const history=state('最近点数'), busy=state(false)
 const countDisabled=state(false)
+const rollOpacity=state(1)
 const picker=state(new PickerState(6,1,false))
 const settingsOpen=state(false)
 function syncPicker() {
@@ -49,10 +50,14 @@ function syncPicker() {
 }
 function setBusy(value:boolean) {
   busy.set(value)
+  rollOpacity.set(value?0.48:1)
   countDisabled.set(value || !isPippedSix(tray.sides))
   syncPicker()
 }
 const recent:number[]=[]
+type SavedSession={tray:Tray,recent:number[],result:string,lastDirection:string,history:string}
+const savedSessions=new Map<string,SavedSession>()
+const sessionKey=(sides:Mode,size:number)=>sides===6?'6_'+size:String(sides)
 let timer:ReturnType<typeof setInterval>|undefined
 let active:Glasses|undefined
 
@@ -85,9 +90,9 @@ function cancelCalibration() {
   calibrationLabel.set('校准头动方向')
 }
 
-const shapeNames:Record<Mode,string>={4:'四面骰',6:'六面骰','6n':'数字六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
-const shapeTag=(sides:Mode)=>sides==='6n'?'D6':('D'+sides)
-const shapeLabel=state('骰型 · D6 六面骰')
+const shapeNames:Record<Mode,string>={4:'四面骰',6:'普通骰','6n':'六面骰',8:'八面骰',10:'十面骰',12:'十二面骰',20:'二十面骰',100:'百分骰'}
+const shapeTitle=(sides:Mode)=>sides===6?'普通骰':sides==='6n'?'D6 六面骰':'D'+sides+' '+shapeNames[sides]
+const shapeLabel=state('普通骰')
 const modeLabel=state('骰子数量  ·  1 颗')
 
 function summary() {
@@ -96,7 +101,7 @@ function summary() {
     const {tens,ones,value}=tray.percentile
     return tens+'0  ·  '+ones+'  →  '+value+' 点'
   }
-  if(!tray.count) return (tray.sides==='6n'?'D6 数字':'D'+tray.sides)+'  ·  滑动投骰  ·  轻点菜单'
+  if(!tray.count) return (tray.sides===6?'普通骰':tray.sides==='6n'?'D6':'D'+tray.sides)+'  ·  滑动投骰  ·  轻点菜单'
   const faces=tray.faces
   if(faces.length===1) return faces[0]+' 点'
   const sum=faces.reduce((a,b)=>a+b,0)
@@ -114,12 +119,27 @@ function choose(size:number,sides:Mode=tray.sides) {
   size=sides===100?2:Math.max(1,Math.min(maxCount,size))
   const multi=isPippedSix(sides)
   if(size!==tray.dice.length || sides!==tray.sides) {
-    tray=createTray(size,sides)
-    shapeLabel.set('骰型 · '+shapeTag(sides)+' '+shapeNames[sides])
-    recent.length=0
-    history.set('最近点数')
-    result.set('准备投骰')
-    lastDirection.set('等待起投')
+    // Save current die's stopped pose & history before switching.
+    savedSessions.set(sessionKey(tray.sides,tray.dice.length),{
+      tray,recent:recent.slice(),result:result.get(),lastDirection:lastDirection.get(),history:history.get()
+    })
+    const key=sessionKey(sides,size)
+    const restored=savedSessions.get(key)
+    if(restored) {
+      tray=restored.tray
+      recent.length=0
+      recent.push(...restored.recent)
+      result.set(restored.result)
+      lastDirection.set(restored.lastDirection)
+      history.set(restored.history)
+    } else {
+      tray=createTray(size,sides)
+      recent.length=0
+      history.set('最近点数')
+      result.set('准备投骰')
+      lastDirection.set('等待起投')
+    }
+    shapeLabel.set(shapeTitle(sides))
     countDisabled.set(busy.get() || !multi)
     modeLabel.set(sides===100?'百分骰  ·  十位 + 个位':!multi?'骰子数量  ·  仅单颗':'骰子数量  ·  '+size+' 颗')
   }
@@ -516,9 +536,9 @@ async function connect() {
 }
 
 const phoneTiles:readonly {mode:Mode,icon:string,label:string}[]=[
+  {mode:6,icon:'@dice/d6.png',label:'普通骰'},
   {mode:4,icon:'@dice/d4.png',label:'D4'},
-  {mode:6,icon:'@dice/d6.png',label:'D6'},
-  {mode:'6n',icon:'@dice/d6n.png',label:'D6 数'},
+  {mode:'6n',icon:'@dice/d6n.png',label:'D6'},
   {mode:8,icon:'@dice/d8.png',label:'D8'},
   {mode:10,icon:'@dice/d10.png',label:'D10'},
   {mode:12,icon:'@dice/d12.png',label:'D12'},
@@ -583,8 +603,9 @@ class Phone extends UIScene {
     return Column({align:'center'},[
       Row({align:'center',justify:'between'},[
         Text({str:'头动与显示设置'}).style({fontSize:17,textColor:ivory}),
-        Button({label:'完成'}).style({width:64,height:32,borderRadius:16,fontSize:13,textColor:obsidian,
-          background:{normal:gold,focused:0xf2ddb0,disabled:0x6e624a}}).onClick(()=>settingsOpen.set(false))
+        Stack({gravity:'center'},[
+          Text({str:'完成',gravity:'center'}).style({fontSize:13,textColor:obsidian})
+        ]).style({width:64,height:32,borderRadius:16,background:gold}).onClick(()=>settingsOpen.set(false))
       ]).style({width:full}),
       Space(8),
       Text({str:status}).style({width:full,fontSize:12,textColor:gold}),
@@ -678,9 +699,10 @@ class Phone extends UIScene {
         this.countPill(4),this.countPill(5),this.countPill(6)
       ]).style({width:this.w}),
       Space(20),
-      // Primary Champagne Gold CTA
-      Button({label:rollLabel,disabled:busy}).style({width:this.w,height:54,borderRadius:18,fontSize:19,
-        textColor:obsidian,background:{normal:gold,focused:0xf2ddb0,disabled:0x574e3d}}).onClick(roll),
+      // Primary Champagne Gold CTA (explicit dark text inside Stack so host Button theme never forces white)
+      Stack({gravity:'center'},[
+        Text({str:rollLabel,gravity:'center'}).style({fontSize:19,textColor:obsidian})
+      ]).style({width:this.w,height:54,borderRadius:18,background:gold,opacity:rollOpacity}).onClick(roll),
       Space(24)
     ]).style({width:full,padding:{left:18,right:18,top:0,bottom:0}})])
       .style({width:full,height:full,background:obsidian})
